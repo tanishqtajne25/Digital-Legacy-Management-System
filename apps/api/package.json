@@ -1,0 +1,42 @@
+{
+  "name": "@legacy/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "prisma:generate": "prisma generate",
+    "db:migrate": "tsx scripts/prisma-migrator.ts migrate deploy",
+    "db:migrate:dev": "tsx scripts/prisma-migrator.ts migrate dev",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:reset": "tsx scripts/prisma-migrator.ts migrate reset --force"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@asteasolutions/zod-to-openapi": "^9.1.0",
+    "@legacy/shared": "*",
+    "@prisma/client": "6.19.3",
+    "cors": "^2.8.6",
+    "dotenv": "^16.5.0",
+    "express": "^5.3.0",
+    "helmet": "^9.0.0",
+    "ioredis": "^6.1.1",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
+    "rate-limiter-flexible": "^11.7.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/pg": "^8.15.2",
+    "@types/supertest": "^7.2.1",
+    "pg": "^8.16.0",
+    "prisma": "6.19.3",
+    "supertest": "^7.3.2"
+  }
+}

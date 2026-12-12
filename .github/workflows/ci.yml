@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: dev_postgres_password
+          POSTGRES_DB: legacy_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Verify (lint, typecheck, unit tests)
+        run: npm run verify
+
+      - name: Prepare test database roles and run migrations + integration tests
+        env:
+          MIGRATION_DATABASE_URL: postgresql://app_migrator:dev_migrator_password@localhost:5433/legacy_test?schema=public
+          DATABASE_URL: postgresql://app_runtime:dev_runtime_password@localhost:5433/legacy_test?schema=public
+          PGPASSWORD: dev_postgres_password
+        run: |
+          psql -h localhost -p 5433 -U postgres -d postgres -f docker/postgres/init.sql
+          npm run db:migrate
+          npm run db:seed
+          npm run test:integration
+
+      - name: Dependency audit
+        run: npm audit --audit-level=high
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

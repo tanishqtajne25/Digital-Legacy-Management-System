@@ -1,0 +1,489 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===== ENUMS =====
+
+enum UserStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  LOCKED
+  DISABLED
+
+  @@map("user_status")
+}
+
+enum TokenPurpose {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+
+  @@map("token_purpose")
+}
+
+enum RelationshipKind {
+  SPOUSE
+  CHILD
+  PARENT
+  SIBLING
+  OTHER_RELATIVE
+  FRIEND
+  LEGAL_REP
+
+  @@map("relationship_kind")
+}
+
+enum TriggerEvent {
+  DEATH
+  INCAPACITY
+
+  @@map("trigger_event")
+}
+
+enum ClaimStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  NEEDS_INFO
+  WAITING_PERIOD
+  CONTESTED
+  RELEASED
+  REJECTED
+  WITHDRAWN
+  EXPIRED
+  REVOKED
+
+  @@map("claim_status")
+}
+
+enum DocumentType {
+  DEATH_CERTIFICATE
+  MEDICAL_CERTIFICATE
+  COURT_ORDER
+  CLAIMANT_ID_PROOF
+
+  @@map("document_type")
+}
+
+enum VerificationMethod {
+  OCR
+  QR
+  SIGNATURE
+  MANUAL
+
+  @@map("verification_method")
+}
+
+enum VerificationResult {
+  PASS
+  FAIL
+  INCONCLUSIVE
+
+  @@map("verification_result")
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+
+  @@map("notification_status")
+}
+
+enum NotificationTemplate {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+  NEW_LOGIN
+  SECURITY_ALERT
+  CONTACT_DESIGNATED
+  CLAIM_SUBMITTED_OWNER
+  CLAIM_UPDATE_CLAIMANT
+  WAITING_PERIOD_STARTED_OWNER
+  CLAIM_CONTESTED
+  RELEASE_AVAILABLE
+  RELEASE_REVOKED
+
+  @@map("notification_template")
+}
+
+// ===== IDENTITY & ACCESS =====
+
+model Role {
+  id        Int        @id @db.SmallInt
+  name      String     @unique
+  userRoles UserRole[]
+
+  @@map("roles")
+}
+
+model User {
+  id                String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email             String     @unique
+  passwordHash      String     @map("password_hash")
+  fullName          String     @map("full_name")
+  phone             String?
+  status            UserStatus @default(PENDING_VERIFICATION)
+  emailVerifiedAt   DateTime?  @map("email_verified_at") @db.Timestamptz
+  failedLoginCount  Int        @default(0) @map("failed_login_count") @db.SmallInt
+  lockedUntil       DateTime?  @map("locked_until") @db.Timestamptz
+  waitingPeriodDays Int        @default(7) @map("waiting_period_days") @db.SmallInt
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  userRoles             UserRole[]
+  mfa                   UserMfa?
+  mfaRecoveryCodes      MfaRecoveryCode[]
+  sessions              Session[]
+  oneTimeTokens         OneTimeToken[]
+  userKey               UserKey?
+  assets                Asset[]
+  contacts              Contact[]
+  decidedClaims         Claim[]                @relation("ClaimDecidedBy")
+  manualVerifications   DocumentVerification[] @relation("VerificationVerifiedBy")
+
+  @@map("users")
+}
+
+model UserRole {
+  userId String @map("user_id") @db.Uuid
+  roleId Int    @map("role_id") @db.SmallInt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@index([roleId], map: "idx_user_roles_role")
+  @@map("user_roles")
+}
+
+model UserMfa {
+  userId    String    @id @map("user_id") @db.Uuid
+  secretEnc Bytes     @map("secret_enc")
+  enabledAt DateTime? @map("enabled_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_mfa")
+}
+
+model MfaRecoveryCode {
+  id       String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId   String    @map("user_id") @db.Uuid
+  codeHash String    @map("code_hash")
+  usedAt   DateTime? @map("used_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_mfa_recovery_user")
+  @@map("mfa_recovery_codes")
+}
+
+model Session {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  userAgent String?   @map("user_agent")
+  ip        String?   @db.Inet
+  mfaAt     DateTime? @map("mfa_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId], map: "idx_sessions_user")
+  @@map("sessions")
+}
+
+model RefreshToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId String    @map("session_id") @db.Uuid
+  tokenHash Bytes     @unique @map("token_hash")
+  issuedAt  DateTime  @default(now()) @map("issued_at") @db.Timestamptz
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  usedAt    DateTime? @map("used_at") @db.Timestamptz
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId], map: "idx_refresh_session")
+  @@map("refresh_tokens")
+}
+
+model OneTimeToken {
+  id        String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String       @map("user_id") @db.Uuid
+  purpose   TokenPurpose
+  tokenHash Bytes        @unique @map("token_hash")
+  expiresAt DateTime     @map("expires_at") @db.Timestamptz
+  usedAt    DateTime?    @map("used_at") @db.Timestamptz
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose], map: "idx_ott_user")
+  @@map("one_time_tokens")
+}
+
+model UserKey {
+  userId          String   @id @map("user_id") @db.Uuid
+  wrappedVaultKey Bytes    @map("wrapped_vault_key")
+  kekVersion      Int      @map("kek_version") @db.SmallInt
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_keys")
+}
+
+// ===== VAULT =====
+
+model AssetCategory {
+  id     Int     @id @db.SmallInt
+  code   String  @unique
+  name   String
+  assets Asset[]
+
+  @@map("asset_categories")
+}
+
+model Asset {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId    String   @map("owner_id") @db.Uuid
+  categoryId Int      @map("category_id") @db.SmallInt
+  name       String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  owner    User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  category AssetCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  secret   AssetSecret?
+  files    AssetFile[]
+  grants   AssetGrant[]
+
+  @@unique([ownerId, name])
+  @@index([ownerId], map: "idx_assets_owner")
+  @@index([categoryId], map: "idx_assets_category")
+  @@map("assets")
+}
+
+model AssetSecret {
+  assetId       String   @id @map("asset_id") @db.Uuid
+  ciphertext    Bytes
+  wrappedDek    Bytes    @map("wrapped_dek")
+  cryptoVersion Int      @map("crypto_version") @db.SmallInt
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@map("asset_secrets")
+}
+
+model AssetFile {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  assetId          String   @map("asset_id") @db.Uuid
+  originalName     String   @map("original_name")
+  mimeType         String   @map("mime_type")
+  sizeBytes        BigInt   @map("size_bytes")
+  storageKey       String   @unique @map("storage_key")
+  ciphertextSha256 Bytes    @map("ciphertext_sha256")
+  wrappedDek       Bytes    @map("wrapped_dek")
+  cryptoVersion    Int      @map("crypto_version") @db.SmallInt
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId], map: "idx_asset_files_asset")
+  @@map("asset_files")
+}
+
+// ===== CONTACTS & GRANTS =====
+
+model Contact {
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId      String           @map("owner_id") @db.Uuid
+  fullName     String           @map("full_name")
+  email        String
+  relationship RelationshipKind
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  owner  User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  grants AssetGrant[]
+  claims Claim[]
+
+  @@unique([ownerId, email])
+  @@index([email], map: "idx_contacts_email")
+  @@map("contacts")
+}
+
+model AssetGrant {
+  id         String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  assetId    String       @map("asset_id") @db.Uuid
+  contactId  String       @map("contact_id") @db.Uuid
+  trigger    TriggerEvent
+  delayDays  Int          @default(0) @map("delay_days") @db.SmallInt
+  accessDays Int?         @map("access_days") @db.SmallInt
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  asset    Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  contact  Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  releases Release[]
+
+  @@unique([assetId, contactId, trigger])
+  @@index([contactId, trigger], map: "idx_grants_contact")
+  @@map("asset_grants")
+}
+
+// ===== CLAIMS & VERIFICATION =====
+
+model Claim {
+  id                  String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contactId           String       @map("contact_id") @db.Uuid
+  trigger             TriggerEvent
+  status              ClaimStatus  @default(DRAFT)
+  submittedAt         DateTime?    @map("submitted_at") @db.Timestamptz
+  decidedBy           String?      @map("decided_by") @db.Uuid
+  decidedAt           DateTime?    @map("decided_at") @db.Timestamptz
+  decisionNote        String?      @map("decision_note")
+  waitingPeriodEndsAt DateTime?    @map("waiting_period_ends_at") @db.Timestamptz
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  contact          Contact           @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  decidedByUser    User?             @relation("ClaimDecidedBy", fields: [decidedBy], references: [id], onDelete: SetNull)
+  documents        ClaimDocument[]
+  releases         Release[]
+  evidencePackages EvidencePackage[]
+
+  @@index([contactId], map: "idx_claims_contact")
+  @@index([status, waitingPeriodEndsAt], map: "idx_claims_status")
+  @@index([decidedBy], map: "idx_claims_decided_by")
+  @@map("claims")
+}
+
+model ClaimDocument {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  claimId       String       @map("claim_id") @db.Uuid
+  docType       DocumentType @map("doc_type")
+  originalName  String       @map("original_name")
+  mimeType      String       @map("mime_type")
+  sizeBytes     BigInt       @map("size_bytes")
+  storageKey    String       @unique @map("storage_key")
+  contentSha256 Bytes        @map("content_sha256")
+  wrappedDek    Bytes        @map("wrapped_dek")
+  cryptoVersion Int          @map("crypto_version") @db.SmallInt
+  uploadedAt    DateTime     @default(now()) @map("uploaded_at") @db.Timestamptz
+
+  claim         Claim                  @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  verifications DocumentVerification[]
+
+  @@index([claimId], map: "idx_claim_docs_claim")
+  @@index([contentSha256], map: "idx_claim_docs_hash")
+  @@map("claim_documents")
+}
+
+model TrustedIssuer {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name         String   @unique
+  keyAlg       String   @map("key_alg")
+  publicKeyPem String   @map("public_key_pem")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  verifications DocumentVerification[]
+
+  @@map("trusted_issuers")
+}
+
+model DocumentVerification {
+  id              String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  claimDocumentId String             @map("claim_document_id") @db.Uuid
+  method          VerificationMethod
+  result          VerificationResult
+  confidence      Decimal?           @db.Decimal(4, 3)
+  issuerId        String?            @map("issuer_id") @db.Uuid
+  details         Json               @default("{}") @db.JsonB
+  verifiedBy      String?            @map("verified_by") @db.Uuid
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  claimDocument  ClaimDocument  @relation(fields: [claimDocumentId], references: [id], onDelete: Cascade)
+  issuer         TrustedIssuer? @relation(fields: [issuerId], references: [id], onDelete: SetNull)
+  verifiedByUser User?          @relation("VerificationVerifiedBy", fields: [verifiedBy], references: [id], onDelete: SetNull)
+
+  @@index([claimDocumentId], map: "idx_doc_verif_doc")
+  @@index([issuerId], map: "idx_doc_verif_issuer")
+  @@index([verifiedBy], map: "idx_doc_verif_verified_by")
+  @@map("document_verifications")
+}
+
+// ===== RELEASES & EVIDENCE =====
+
+model Release {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  claimId       String    @map("claim_id") @db.Uuid
+  assetGrantId  String    @map("asset_grant_id") @db.Uuid
+  availableFrom DateTime  @map("available_from") @db.Timestamptz
+  expiresAt     DateTime? @map("expires_at") @db.Timestamptz
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz
+  revokedReason String?   @map("revoked_reason")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  claim      Claim      @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  assetGrant AssetGrant @relation(fields: [assetGrantId], references: [id], onDelete: Restrict)
+
+  @@unique([claimId, assetGrantId])
+  @@index([claimId, availableFrom, expiresAt], map: "idx_releases_active")
+  @@index([assetGrantId], map: "idx_releases_grant")
+  @@map("releases")
+}
+
+model EvidencePackage {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  claimId     String   @map("claim_id") @db.Uuid
+  storageKey  String   @unique @map("storage_key")
+  sha256      Bytes
+  generatedAt DateTime @default(now()) @map("generated_at") @db.Timestamptz
+
+  claim Claim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+
+  @@index([claimId, generatedAt(sort: Desc)], map: "idx_evidence_claim")
+  @@map("evidence_packages")
+}
+
+// ===== NOTIFICATIONS (transactional outbox) =====
+
+model Notification {
+  id             String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipientEmail String               @map("recipient_email")
+  template       NotificationTemplate
+  payload        Json                 @default("{}") @db.JsonB
+  status         NotificationStatus   @default(PENDING)
+  attempts       Int                  @default(0) @db.SmallInt
+  lastError      String?              @map("last_error")
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  sentAt         DateTime?            @map("sent_at") @db.Timestamptz
+
+  @@map("notifications")
+}
+
+// ===== AUDIT (append-only, hash-chained) =====
+
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  occurredAt  DateTime @default(now()) @map("occurred_at") @db.Timestamptz
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  action      String
+  entityType  String?  @map("entity_type")
+  entityId    String?  @map("entity_id") @db.Uuid
+  ip          String?  @db.Inet
+  userAgent   String?  @map("user_agent")
+  metadata    Json     @default("{}") @db.JsonB
+  prevHash    Bytes    @map("prev_hash")
+  hash        Bytes
+
+  @@index([entityType, entityId], map: "idx_audit_entity")
+  @@index([actorUserId, occurredAt], map: "idx_audit_actor")
+  @@map("audit_log")
+}

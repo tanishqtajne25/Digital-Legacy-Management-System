@@ -1,0 +1,11 @@
+title = "Digital Legacy Platform Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow synthetic placeholder values in .env.example and docs"
+paths = [
+  '''^\.env\.example$''',
+  '''^instructions\.md$''',
+]
