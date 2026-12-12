@@ -68,7 +68,7 @@ export class PostgresAuditLogger implements AuditLogger {
   }
 
   public async record(tx: Prisma.TransactionClient, event: AuditEventInput): Promise<void> {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(${AUDIT_CHAIN_LOCK_ID})`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${AUDIT_CHAIN_LOCK_ID})`;
 
     const latest = await tx.auditLog.findFirst({
       orderBy: { id: 'desc' },
