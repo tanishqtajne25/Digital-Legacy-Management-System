@@ -10,6 +10,15 @@ function startServer(): void {
     logger: container.logger,
     readiness: container.readiness,
     globalRateLimiter: container.globalRateLimiter,
+    authWiring: {
+      clock: container.clock,
+      jwtService: container.jwtService,
+      sessionStore: container.sessionStore,
+      authIpLimiter: container.authIpLimiter,
+      loginAccountLimiter: container.loginAccountLimiter,
+      authController: container.authController,
+      mfaController: container.mfaController,
+    },
   });
 
   const server = app.listen(config.PORT, () => {

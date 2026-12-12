@@ -1,0 +1,201 @@
+import { randomBytes } from 'node:crypto';
+import { generateSecret, generateURI, verifySync } from 'otplib';
+import QRCode from 'qrcode';
+import type { AuditLogger } from '../../lib/audit/audit-logger.js';
+import type { Clock } from '../../lib/clock.js';
+import {
+  AES_256_KEY_BYTES,
+  type JwtService,
+  type KeyWrapper,
+  buildAad,
+  generateRecoveryCodes,
+} from '../../lib/crypto/index.js';
+import { AuthError, BadRequestError, ConflictError, ForbiddenError } from '../../lib/errors.js';
+import type { AuthContext, SessionStore } from '../../middleware/authenticate.js';
+import type { RequestMeta } from '../auth/auth.service.js';
+import type { MfaRepository } from './mfa.repository.js';
+
+export interface MfaServiceDeps {
+  readonly repo: MfaRepository;
+  readonly audit: AuditLogger;
+  readonly keyWrapper: KeyWrapper;
+  readonly jwtService: JwtService;
+  readonly sessionStore: SessionStore;
+  readonly clock: Clock;
+  readonly kekCurrentVersion: number;
+}
+
+export class MfaService {
+  private readonly deps: MfaServiceDeps;
+
+  public constructor(deps: MfaServiceDeps) {
+    this.deps = deps;
+  }
+
+  public async setupMfa(
+    auth: AuthContext,
+    meta: RequestMeta,
+  ): Promise<{ readonly otpauthUri: string; readonly qrDataUrl: string }> {
+    const existing = await this.deps.repo.findMfaByUserId(auth.userId);
+    if (existing?.enabledAt) {
+      throw new ConflictError('MFA is already enabled');
+    }
+
+    const secret = generateSecret();
+    const secretBuf = Buffer.from(secret, 'utf8');
+    const wrapped = this.deps.keyWrapper.wrap(
+      secretBuf,
+      buildAad('mfa_totp', auth.userId, auth.userId),
+      this.deps.kekCurrentVersion,
+    );
+    secretBuf.fill(0);
+
+    await this.deps.repo.runInTransaction(async (tx) => {
+      await this.deps.repo.upsertPendingMfa(tx, auth.userId, wrapped.wrappedKey);
+      await this.deps.audit.record(tx, {
+        actorUserId: auth.userId,
+        action: 'mfa.setup_initiated',
+        entityType: 'user',
+        entityId: auth.userId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+    });
+
+    const otpauthUri = generateURI({
+      issuer: 'Digital Legacy Platform',
+      label: auth.email,
+      secret,
+    });
+    const qrDataUrl = await QRCode.toDataURL(otpauthUri);
+    return { otpauthUri, qrDataUrl };
+  }
+
+  public async enableMfa(
+    auth: AuthContext,
+    code: string,
+    meta: RequestMeta,
+  ): Promise<{ readonly accessToken: string; readonly recoveryCodes: readonly string[] }> {
+    const now = this.deps.clock.now();
+    const existing = await this.deps.repo.findMfaByUserId(auth.userId);
+    if (!existing) {
+      throw new BadRequestError('MFA setup has not been initiated');
+    }
+    if (existing.enabledAt) {
+      throw new ConflictError('MFA is already enabled');
+    }
+
+    const secretBuf = this.deps.keyWrapper.unwrap(
+      existing.secretEnc,
+      buildAad('mfa_totp', auth.userId, auth.userId),
+      this.deps.kekCurrentVersion,
+    );
+    const totpSecret = secretBuf.toString('utf8');
+    secretBuf.fill(0);
+
+    const check = verifySync({
+      secret: totpSecret,
+      token: code,
+      epoch: Math.floor(now.getTime() / 1000),
+      epochTolerance: 30,
+    });
+    if (!check.valid) {
+      throw new AuthError('Invalid verification code');
+    }
+
+    const vk = randomBytes(AES_256_KEY_BYTES);
+    const wrappedVk = this.deps.keyWrapper.wrap(
+      vk,
+      buildAad('vk', auth.userId, auth.userId),
+      this.deps.kekCurrentVersion,
+    );
+    vk.fill(0);
+
+    const { plainCodes, hashes } = generateRecoveryCodes(10);
+
+    await this.deps.repo.runInTransaction(async (tx) => {
+      await this.deps.repo.enableMfaAndProvisionKeys(tx, {
+        userId: auth.userId,
+        sessionId: auth.sessionId,
+        now,
+        wrappedVaultKey: wrappedVk.wrappedKey,
+        kekVersion: wrappedVk.kekVersion,
+        recoveryCodeHashes: hashes,
+      });
+
+      await this.deps.audit.record(tx, {
+        actorUserId: auth.userId,
+        action: 'mfa.enabled',
+        entityType: 'user',
+        entityId: auth.userId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+    });
+
+    await this.deps.sessionStore.invalidateSession(auth.sessionId);
+
+    const accessToken = await this.deps.jwtService.signAccessToken({
+      userId: auth.userId,
+      sessionId: auth.sessionId,
+      amr: ['pwd', 'mfa'],
+      now,
+    });
+
+    return { accessToken, recoveryCodes: plainCodes };
+  }
+
+  public async regenerateRecoveryCodes(
+    auth: AuthContext,
+    meta: RequestMeta,
+  ): Promise<{ readonly recoveryCodes: readonly string[] }> {
+    const existing = await this.deps.repo.findMfaByUserId(auth.userId);
+    if (!existing?.enabledAt) {
+      throw new BadRequestError('MFA is not enabled');
+    }
+
+    const { plainCodes, hashes } = generateRecoveryCodes(10);
+
+    await this.deps.repo.runInTransaction(async (tx) => {
+      await this.deps.repo.replaceRecoveryCodes(tx, auth.userId, hashes);
+      await this.deps.audit.record(tx, {
+        actorUserId: auth.userId,
+        action: 'mfa.recovery_codes_regenerated',
+        entityType: 'user',
+        entityId: auth.userId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+    });
+
+    return { recoveryCodes: plainCodes };
+  }
+
+  public async disableMfa(
+    auth: AuthContext,
+    meta: RequestMeta,
+  ): Promise<{ readonly message: string }> {
+    if (auth.roles.includes('VERIFIER') || auth.roles.includes('ADMIN')) {
+      throw new ForbiddenError('VERIFIER and ADMIN accounts cannot disable MFA');
+    }
+
+    const existing = await this.deps.repo.findMfaByUserId(auth.userId);
+    if (!existing?.enabledAt) {
+      throw new BadRequestError('MFA is not enabled');
+    }
+
+    await this.deps.repo.runInTransaction(async (tx) => {
+      await this.deps.repo.deleteMfaForUser(tx, auth.userId);
+      await this.deps.audit.record(tx, {
+        actorUserId: auth.userId,
+        action: 'mfa.disabled',
+        entityType: 'user',
+        entityId: auth.userId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+    });
+
+    return { message: 'MFA disabled' };
+  }
+}

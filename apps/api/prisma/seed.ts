@@ -1,8 +1,9 @@
-import { generateKeyPairSync, randomBytes, scryptSync } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
 import { config as loadDotenv } from 'dotenv';
+import { hashPassword } from '../src/lib/crypto/password.js';
 
 const rootEnvPath = path.resolve(import.meta.dirname, '../../../.env');
 if (existsSync(rootEnvPath)) {
@@ -28,11 +29,10 @@ const ASSET_CATEGORIES = [
   { id: 10, code: 'OTHER', name: 'Other' },
 ] as const;
 
-function createDevPasswordPlaceholder(): { plain: string; hash: string } {
+async function createDevPassword(): Promise<{ plain: string; hash: string }> {
   const plain = randomBytes(18).toString('base64url');
-  const salt = randomBytes(16).toString('hex');
-  const derived = scryptSync(plain, salt, 32).toString('hex');
-  return { plain, hash: `$dev-scrypt$${salt}$${derived}` };
+  const hash = await hashPassword(plain);
+  return { plain, hash };
 }
 
 async function upsertDevUser(
@@ -51,7 +51,7 @@ async function upsertDevUser(
     return { id: existing.id };
   }
 
-  const { plain, hash } = createDevPasswordPlaceholder();
+  const { plain, hash } = await createDevPassword();
   const created = await prisma.user.create({
     data: {
       email: input.email,

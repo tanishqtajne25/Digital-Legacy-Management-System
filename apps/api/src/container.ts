@@ -3,9 +3,20 @@ import { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import { RateLimiterRedis, type RateLimiterAbstract } from 'rate-limiter-flexible';
 import type { AppConfig } from './config/env.js';
+import { PostgresAuditLogger, type AuditLogger } from './lib/audit/audit-logger.js';
 import { type Clock, SystemClock } from './lib/clock.js';
+import { EnvKeyWrapper, JwtService, type KeyWrapper } from './lib/crypto/index.js';
 import { createLogger } from './lib/logger.js';
+import { type MailSender, NodemailerMailSender } from './lib/mail/mail-sender.js';
+import type { SessionStore } from './middleware/authenticate.js';
+import { AuthController } from './modules/auth/auth.controller.js';
+import { AuthRepository } from './modules/auth/auth.repository.js';
+import { AuthService } from './modules/auth/auth.service.js';
+import { RedisSessionStore } from './modules/auth/session-store.js';
 import type { ReadinessChecker } from './modules/health/health.routes.js';
+import { MfaController } from './modules/mfa/mfa.controller.js';
+import { MfaRepository } from './modules/mfa/mfa.repository.js';
+import { MfaService } from './modules/mfa/mfa.service.js';
 
 export interface AppContainer {
   readonly config: AppConfig;
@@ -14,16 +25,33 @@ export interface AppContainer {
   readonly prisma: PrismaClient;
   readonly redis: Redis;
   readonly globalRateLimiter: RateLimiterAbstract;
+  readonly authIpLimiter: RateLimiterAbstract;
+  readonly loginAccountLimiter: RateLimiterAbstract;
   readonly readiness: ReadinessChecker;
+  readonly keyWrapper: KeyWrapper;
+  readonly jwtService: JwtService;
+  readonly auditLogger: AuditLogger;
+  readonly mailSender: MailSender;
+  readonly sessionStore: SessionStore;
+  readonly authController: AuthController;
+  readonly mfaController: MfaController;
   close(): Promise<void>;
 }
 
 /**
  * Composition root (§10.1): the only module that instantiates Prisma, Redis, and infrastructure adapters.
  */
-export function createContainer(config: AppConfig): AppContainer {
+export function createContainer(
+  config: AppConfig,
+  overrides?: {
+    readonly clock?: Clock | undefined;
+    readonly mailSender?: MailSender | undefined;
+    readonly authIpPoints?: number | undefined;
+    readonly loginAccountPoints?: number | undefined;
+  },
+): AppContainer {
   const logger = createLogger({ level: config.LOG_LEVEL });
-  const clock = new SystemClock();
+  const clock = overrides?.clock ?? new SystemClock();
 
   const prisma = new PrismaClient({
     datasources: {
@@ -41,8 +69,22 @@ export function createContainer(config: AppConfig): AppContainer {
   const globalRateLimiter = new RateLimiterRedis({
     storeClient: redis,
     keyPrefix: 'rl:global',
-    points: 120,
+    points: 200,
     duration: 60,
+  });
+
+  const authIpLimiter = new RateLimiterRedis({
+    storeClient: redis,
+    keyPrefix: 'rl:auth:ip',
+    points: overrides?.authIpPoints ?? 30,
+    duration: 60,
+  });
+
+  const loginAccountLimiter = new RateLimiterRedis({
+    storeClient: redis,
+    keyPrefix: 'rl:auth:acct',
+    points: overrides?.loginAccountPoints ?? 20,
+    duration: 900,
   });
 
   const readiness: ReadinessChecker = {
@@ -57,6 +99,56 @@ export function createContainer(config: AppConfig): AppContainer {
     },
   };
 
+  const keks = new Map<number, Buffer>([[1, Buffer.from(config.KEK_V1, 'base64')]]);
+  const keyWrapper = new EnvKeyWrapper(config.KEK_CURRENT_VERSION, keks);
+
+  const jwtService = new JwtService({
+    privateKeyPem: config.JWT_PRIVATE_KEY_PEM,
+    publicKeyPem: config.JWT_PUBLIC_KEY_PEM,
+    issuer: config.JWT_ISSUER,
+    audience: config.JWT_AUDIENCE,
+    ttlSeconds: config.ACCESS_TOKEN_TTL_SEC,
+  });
+
+  const auditLogger = new PostgresAuditLogger(clock);
+  const mailSender =
+    overrides?.mailSender ??
+    new NodemailerMailSender({
+      host: config.SMTP_HOST,
+      port: config.SMTP_PORT,
+      user: config.SMTP_USER,
+      pass: config.SMTP_PASS,
+      from: config.MAIL_FROM,
+    });
+
+  const sessionStore = new RedisSessionStore(prisma, redis);
+
+  const authRepo = new AuthRepository(prisma);
+  const authService = new AuthService({
+    repo: authRepo,
+    audit: auditLogger,
+    jwtService,
+    keyWrapper,
+    sessionStore,
+    redis,
+    clock,
+    kekCurrentVersion: config.KEK_CURRENT_VERSION,
+    refreshTokenTtlDays: config.REFRESH_TOKEN_TTL_DAYS,
+  });
+  const authController = new AuthController(authService, config.REFRESH_TOKEN_TTL_DAYS);
+
+  const mfaRepo = new MfaRepository(prisma);
+  const mfaService = new MfaService({
+    repo: mfaRepo,
+    audit: auditLogger,
+    keyWrapper,
+    jwtService,
+    sessionStore,
+    clock,
+    kekCurrentVersion: config.KEK_CURRENT_VERSION,
+  });
+  const mfaController = new MfaController(mfaService);
+
   return {
     config,
     logger,
@@ -64,7 +156,16 @@ export function createContainer(config: AppConfig): AppContainer {
     prisma,
     redis,
     globalRateLimiter,
+    authIpLimiter,
+    loginAccountLimiter,
     readiness,
+    keyWrapper,
+    jwtService,
+    auditLogger,
+    mailSender,
+    sessionStore,
+    authController,
+    mfaController,
     async close(): Promise<void> {
       await prisma.$disconnect();
       await redis.quit();
