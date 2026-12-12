@@ -27,3 +27,12 @@ export const normalizedEmailSchema: z.ZodType<string> = z
   .toLowerCase()
   .email()
   .max(320);
+
+export const paginationQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    cursor: z.string().uuid().optional(),
+  })
+  .strict();
+
+export type PaginationQuery = z.infer<typeof paginationQuerySchema>;

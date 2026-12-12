@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import './common.js';
 
-export { ERROR_CODES, normalizedEmailSchema, type ErrorCode } from './common.js';
+export {
+  ERROR_CODES,
+  normalizedEmailSchema,
+  paginationQuerySchema,
+  type ErrorCode,
+  type PaginationQuery,
+} from './common.js';
 
 export const problemFieldErrorSchema = z
   .object({
@@ -36,13 +42,5 @@ export const healthStatusSchema = z
 
 export type HealthStatusDto = z.infer<typeof healthStatusSchema>;
 
-export const paginationQuerySchema = z
-  .object({
-    limit: z.coerce.number().int().min(1).max(100).default(20),
-    cursor: z.string().uuid().optional(),
-  })
-  .strict();
-
-export type PaginationQuery = z.infer<typeof paginationQuerySchema>;
-
 export * from './auth.js';
+export * from './phase4.js';

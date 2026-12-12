@@ -14,11 +14,17 @@ import { createRequireCsrfMiddleware } from './middleware/require-csrf.js';
 import { requireJsonContentType } from './middleware/require-json.js';
 import { createRequireStepUpMiddleware } from './middleware/require-step-up.js';
 import { createSecurityMiddleware, noStoreMiddleware } from './middleware/security-headers.js';
+import type { AdminController } from './modules/admin/admin.controller.js';
+import { createAdminRouter } from './modules/admin/admin.routes.js';
+import type { AuditController } from './modules/audit/audit.controller.js';
+import { createAdminAuditRouter, createMyAuditRouter } from './modules/audit/audit.routes.js';
 import type { AuthController } from './modules/auth/auth.controller.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createHealthRouter, type ReadinessChecker } from './modules/health/health.routes.js';
 import type { MfaController } from './modules/mfa/mfa.controller.js';
 import { createMfaRouter } from './modules/mfa/mfa.routes.js';
+import type { UsersController } from './modules/users/users.controller.js';
+import { createUsersRouter } from './modules/users/users.routes.js';
 import { createOpenApiRouter } from './openapi/openapi.js';
 
 export interface AuthWiring {
@@ -29,6 +35,9 @@ export interface AuthWiring {
   readonly loginAccountLimiter: RateLimiterAbstract;
   readonly authController: AuthController;
   readonly mfaController: MfaController;
+  readonly usersController?: UsersController | undefined;
+  readonly auditController?: AuditController | undefined;
+  readonly adminController?: AdminController | undefined;
 }
 
 export interface AppDependencies {
@@ -83,6 +92,9 @@ export function createApp(deps: AppDependencies): Express {
       loginAccountLimiter,
       authController,
       mfaController,
+      usersController,
+      auditController,
+      adminController,
     } = deps.authWiring;
 
     const authenticateFull = createAuthenticateMiddleware({ jwtService, sessionStore, clock });
@@ -116,6 +128,23 @@ export function createApp(deps: AppDependencies): Express {
         ipLimiter: authIpLimiter,
       }),
     );
+
+    if (usersController) {
+      apiV1.use('/me', createUsersRouter({ controller: usersController, authenticateFull }));
+    }
+    if (auditController) {
+      apiV1.use('/audit', createMyAuditRouter({ controller: auditController, authenticateFull }));
+      apiV1.use(
+        '/admin/audit',
+        createAdminAuditRouter({ controller: auditController, authenticateFull }),
+      );
+    }
+    if (adminController) {
+      apiV1.use(
+        '/admin',
+        createAdminRouter({ controller: adminController, authenticateFull, requireStepUp }),
+      );
+    }
   }
 
   if (deps.registerExtraRoutes) {

@@ -5,6 +5,8 @@ import { PrismaClient } from '@prisma/client';
 import { config as loadDotenv } from 'dotenv';
 import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PostgresAuditLogger } from '../src/lib/audit/audit-logger.js';
+import { SystemClock } from '../src/lib/clock.js';
 import { runSeed } from './seed.js';
 
 const rootEnvPath = path.resolve(import.meta.dirname, '../../../.env');
@@ -242,14 +244,18 @@ describe('Phase 1 database schema constraints and least-privilege roles', () => 
   });
 
   it('enforces audit_log is append-only (rejects UPDATE, DELETE, TRUNCATE)', async () => {
-    const inserted = await runtimePrisma.auditLog.create({
-      data: {
+    const auditLogger = new PostgresAuditLogger(new SystemClock());
+    await runtimePrisma.$transaction(async (tx) => {
+      await auditLogger.record(tx, {
         action: 'test.audit.append_only',
         entityType: 'system',
         metadata: { test: true },
-        prevHash: Buffer.alloc(32, 0),
-        hash: Buffer.alloc(32, 1),
-      },
+      });
+    });
+
+    const inserted = await runtimePrisma.auditLog.findFirstOrThrow({
+      where: { action: 'test.audit.append_only' },
+      orderBy: { id: 'desc' },
     });
 
     await expect(

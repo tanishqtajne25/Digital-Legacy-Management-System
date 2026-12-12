@@ -1,6 +1,7 @@
 import { emptyBodySchema, mfaEnableRequestSchema } from '@legacy/shared';
 import { type RequestHandler, Router } from 'express';
 import type { RateLimiterAbstract } from 'rate-limiter-flexible';
+import { declareAccess } from '../../middleware/authorize.js';
 import { createRateLimitMiddleware } from '../../middleware/rate-limit.js';
 import { validate } from '../../middleware/validate.js';
 import type { MfaController } from './mfa.controller.js';
@@ -19,6 +20,7 @@ export function createMfaRouter(deps: MfaRouterDeps): Router {
 
   router.post(
     '/mfa/setup',
+    declareAccess('AUTH_PRE_MFA'),
     rateLimit,
     deps.authenticatePreMfaAllowed,
     validate({ body: emptyBodySchema }),
@@ -27,6 +29,7 @@ export function createMfaRouter(deps: MfaRouterDeps): Router {
 
   router.post(
     '/mfa/enable',
+    declareAccess('AUTH_PRE_MFA'),
     rateLimit,
     deps.authenticatePreMfaAllowed,
     validate({ body: mfaEnableRequestSchema }),
@@ -35,6 +38,7 @@ export function createMfaRouter(deps: MfaRouterDeps): Router {
 
   router.post(
     '/mfa/recovery-codes',
+    declareAccess('AUTH'),
     rateLimit,
     deps.authenticateFull,
     deps.requireStepUp,
@@ -44,6 +48,7 @@ export function createMfaRouter(deps: MfaRouterDeps): Router {
 
   router.post(
     '/mfa/disable',
+    declareAccess('AUTH'),
     rateLimit,
     deps.authenticateFull,
     deps.requireStepUp,

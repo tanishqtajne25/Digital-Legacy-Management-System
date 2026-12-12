@@ -1,7 +1,12 @@
 import { OpenAPIRegistry, OpenApiGeneratorV31 } from '@asteasolutions/zod-to-openapi';
 import {
   accessTokenResponseSchema,
+  adminAuditQuerySchema,
+  adminIssuersQuerySchema,
+  adminUsersQuerySchema,
+  auditQuerySchema,
   changePasswordRequestSchema,
+  createTrustedIssuerSchema,
   forgotPasswordRequestSchema,
   genericMessageResponseSchema,
   healthStatusSchema,
@@ -11,14 +16,21 @@ import {
   mfaEnableRequestSchema,
   mfaEnableResponseSchema,
   mfaSetupResponseSchema,
+  paginationQuerySchema,
   problemDetailsSchema,
   recoveryCodesResponseSchema,
   registerRequestSchema,
   resetPasswordRequestSchema,
   stepUpRequestSchema,
+  updateAdminUserStatusSchema,
+  updateMeRequestSchema,
+  updateTrustedIssuerSchema,
+  userRoleParamsSchema,
+  uuidParamSchema,
   verifyEmailRequestSchema,
 } from '@legacy/shared';
 import { Router, type Request, type Response } from 'express';
+import { declareAccess } from '../middleware/authorize.js';
 
 export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generateDocument']> {
   const registry = new OpenAPIRegistry();
@@ -282,6 +294,120 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     },
   });
 
+  const phase4Paths = [
+    { method: 'get' as const, path: '/api/v1/me', tag: 'Users', summary: 'Get current profile' },
+    {
+      method: 'patch' as const,
+      path: '/api/v1/me',
+      tag: 'Users',
+      summary: 'Update profile (+StepUp for waitingPeriodDays)',
+      body: updateMeRequestSchema,
+    },
+    {
+      method: 'get' as const,
+      path: '/api/v1/me/sessions',
+      tag: 'Users',
+      summary: 'List active sessions',
+      query: paginationQuerySchema,
+    },
+    {
+      method: 'delete' as const,
+      path: '/api/v1/me/sessions/{id}',
+      tag: 'Users',
+      summary: 'Revoke owned session',
+      params: uuidParamSchema,
+    },
+    {
+      method: 'get' as const,
+      path: '/api/v1/audit',
+      tag: 'Audit',
+      summary: 'List own audit activity',
+      query: auditQuerySchema,
+    },
+    {
+      method: 'get' as const,
+      path: '/api/v1/admin/audit',
+      tag: 'Admin',
+      summary: 'List all audit logs',
+      query: adminAuditQuerySchema,
+    },
+    {
+      method: 'get' as const,
+      path: '/api/v1/admin/audit/verify',
+      tag: 'Admin',
+      summary: 'Verify audit hash chain',
+    },
+    {
+      method: 'get' as const,
+      path: '/api/v1/admin/users',
+      tag: 'Admin',
+      summary: 'List users',
+      query: adminUsersQuerySchema,
+    },
+    {
+      method: 'patch' as const,
+      path: '/api/v1/admin/users/{id}/status',
+      tag: 'Admin',
+      summary: 'Update user status (+StepUp)',
+      params: uuidParamSchema,
+      body: updateAdminUserStatusSchema,
+    },
+    {
+      method: 'post' as const,
+      path: '/api/v1/admin/users/{id}/roles/{role}',
+      tag: 'Admin',
+      summary: 'Grant role (+StepUp)',
+      params: userRoleParamsSchema,
+    },
+    {
+      method: 'delete' as const,
+      path: '/api/v1/admin/users/{id}/roles/{role}',
+      tag: 'Admin',
+      summary: 'Revoke role (+StepUp)',
+      params: userRoleParamsSchema,
+    },
+    {
+      method: 'get' as const,
+      path: '/api/v1/admin/issuers',
+      tag: 'Admin',
+      summary: 'List trusted issuers',
+      query: adminIssuersQuerySchema,
+    },
+    {
+      method: 'post' as const,
+      path: '/api/v1/admin/issuers',
+      tag: 'Admin',
+      summary: 'Create trusted issuer (+StepUp)',
+      body: createTrustedIssuerSchema,
+    },
+    {
+      method: 'patch' as const,
+      path: '/api/v1/admin/issuers/{id}',
+      tag: 'Admin',
+      summary: 'Update trusted issuer (+StepUp)',
+      params: uuidParamSchema,
+      body: updateTrustedIssuerSchema,
+    },
+  ];
+
+  for (const item of phase4Paths) {
+    registry.registerPath({
+      method: item.method,
+      path: item.path,
+      tags: [item.tag],
+      security: [{ bearerAuth: [] }],
+      summary: item.summary,
+      request: {
+        ...(item.params ? { params: item.params } : {}),
+        ...(item.query ? { query: item.query } : {}),
+        ...(item.body ? { body: { content: { 'application/json': { schema: item.body } } } } : {}),
+      },
+      responses: {
+        200: { description: 'Success' },
+      },
+    });
+  }
+
   const generator = new OpenApiGeneratorV31(registry.definitions);
   return generator.generateDocument({
     openapi: '3.1.0',
@@ -297,11 +423,11 @@ export function createOpenApiRouter(): Router {
   const router = Router();
   const spec = buildOpenApiDocument();
 
-  router.get('/', (_req: Request, res: Response) => {
+  router.get('/', declareAccess('PUBLIC'), (_req: Request, res: Response) => {
     res.status(200).json(spec);
   });
 
-  router.get('/openapi.json', (_req: Request, res: Response) => {
+  router.get('/openapi.json', declareAccess('PUBLIC'), (_req: Request, res: Response) => {
     res.status(200).json(spec);
   });
 

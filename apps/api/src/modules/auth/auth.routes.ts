@@ -11,6 +11,7 @@ import {
 } from '@legacy/shared';
 import { type Request, type RequestHandler, Router } from 'express';
 import type { RateLimiterAbstract } from 'rate-limiter-flexible';
+import { declareAccess } from '../../middleware/authorize.js';
 import { createRateLimitMiddleware } from '../../middleware/rate-limit.js';
 import { validate } from '../../middleware/validate.js';
 import type { AuthController } from './auth.controller.js';
@@ -41,6 +42,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   router.post(
     '/register',
+    declareAccess('PUBLIC'),
     ipRateLimit,
     validate({ body: registerRequestSchema }),
     deps.controller.register,
@@ -48,6 +50,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   router.post(
     '/verify-email',
+    declareAccess('PUBLIC'),
     ipRateLimit,
     validate({ body: verifyEmailRequestSchema }),
     deps.controller.verifyEmail,
@@ -55,6 +58,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   router.post(
     '/login',
+    declareAccess('PUBLIC'),
     ipRateLimit,
     accountRateLimit,
     validate({ body: loginRequestSchema }),
@@ -63,6 +67,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   router.post(
     '/login/mfa',
+    declareAccess('PUBLIC'),
     ipRateLimit,
     validate({ body: loginMfaRequestSchema }),
     deps.controller.loginMfa,
@@ -70,6 +75,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   router.post(
     '/refresh',
+    declareAccess('COOKIE_PUBLIC'),
     ipRateLimit,
     deps.requireCsrf,
     validate({ body: emptyBodySchema }),
@@ -78,6 +84,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   router.post(
     '/logout',
+    declareAccess('AUTH_PRE_MFA'),
     ipRateLimit,
     deps.requireCsrf,
     deps.authenticatePreMfaAllowed,
@@ -87,6 +94,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   router.post(
     '/logout-all',
+    declareAccess('AUTH_PRE_MFA'),
     ipRateLimit,
     deps.authenticatePreMfaAllowed,
     validate({ body: emptyBodySchema }),
@@ -95,6 +103,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   router.post(
     '/forgot-password',
+    declareAccess('PUBLIC'),
     ipRateLimit,
     accountRateLimit,
     validate({ body: forgotPasswordRequestSchema }),
@@ -103,6 +112,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   router.post(
     '/reset-password',
+    declareAccess('PUBLIC'),
     ipRateLimit,
     validate({ body: resetPasswordRequestSchema }),
     deps.controller.resetPassword,
@@ -110,6 +120,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   router.post(
     '/change-password',
+    declareAccess('AUTH'),
     ipRateLimit,
     deps.authenticateFull,
     deps.requireStepUp,
@@ -119,6 +130,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
 
   router.post(
     '/step-up',
+    declareAccess('AUTH'),
     ipRateLimit,
     deps.authenticateFull,
     validate({ body: stepUpRequestSchema }),

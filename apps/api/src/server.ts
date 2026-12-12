@@ -18,6 +18,9 @@ function startServer(): void {
       loginAccountLimiter: container.loginAccountLimiter,
       authController: container.authController,
       mfaController: container.mfaController,
+      usersController: container.usersController,
+      auditController: container.auditController,
+      adminController: container.adminController,
     },
   });
 

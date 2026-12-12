@@ -9,6 +9,12 @@ import { EnvKeyWrapper, JwtService, type KeyWrapper } from './lib/crypto/index.j
 import { createLogger } from './lib/logger.js';
 import { type MailSender, NodemailerMailSender } from './lib/mail/mail-sender.js';
 import type { SessionStore } from './middleware/authenticate.js';
+import { AdminController } from './modules/admin/admin.controller.js';
+import { AdminRepository } from './modules/admin/admin.repository.js';
+import { AdminService } from './modules/admin/admin.service.js';
+import { AuditController } from './modules/audit/audit.controller.js';
+import { AuditRepository } from './modules/audit/audit.repository.js';
+import { AuditService } from './modules/audit/audit.service.js';
 import { AuthController } from './modules/auth/auth.controller.js';
 import { AuthRepository } from './modules/auth/auth.repository.js';
 import { AuthService } from './modules/auth/auth.service.js';
@@ -17,6 +23,9 @@ import type { ReadinessChecker } from './modules/health/health.routes.js';
 import { MfaController } from './modules/mfa/mfa.controller.js';
 import { MfaRepository } from './modules/mfa/mfa.repository.js';
 import { MfaService } from './modules/mfa/mfa.service.js';
+import { UsersController } from './modules/users/users.controller.js';
+import { UsersRepository } from './modules/users/users.repository.js';
+import { UsersService } from './modules/users/users.service.js';
 
 export interface AppContainer {
   readonly config: AppConfig;
@@ -35,6 +44,9 @@ export interface AppContainer {
   readonly sessionStore: SessionStore;
   readonly authController: AuthController;
   readonly mfaController: MfaController;
+  readonly usersController: UsersController;
+  readonly auditController: AuditController;
+  readonly adminController: AdminController;
   close(): Promise<void>;
 }
 
@@ -149,6 +161,28 @@ export function createContainer(
   });
   const mfaController = new MfaController(mfaService);
 
+  const usersRepo = new UsersRepository(prisma);
+  const usersService = new UsersService({
+    repo: usersRepo,
+    audit: auditLogger,
+    sessionStore,
+    clock,
+  });
+  const usersController = new UsersController(usersService);
+
+  const auditRepo = new AuditRepository(prisma);
+  const auditService = new AuditService(auditRepo);
+  const auditController = new AuditController(auditService);
+
+  const adminRepo = new AdminRepository(prisma);
+  const adminService = new AdminService({
+    repo: adminRepo,
+    audit: auditLogger,
+    sessionStore,
+    clock,
+  });
+  const adminController = new AdminController(adminService);
+
   return {
     config,
     logger,
@@ -166,6 +200,9 @@ export function createContainer(
     sessionStore,
     authController,
     mfaController,
+    usersController,
+    auditController,
+    adminController,
     async close(): Promise<void> {
       await prisma.$disconnect();
       await redis.quit();
