@@ -8,6 +8,12 @@ import { type Clock, SystemClock } from './lib/clock.js';
 import { EnvKeyWrapper, JwtService, type KeyWrapper } from './lib/crypto/index.js';
 import { createLogger } from './lib/logger.js';
 import { type MailSender, NodemailerMailSender } from './lib/mail/mail-sender.js';
+import {
+  LocalStorageService,
+  type Scanner,
+  type StorageService,
+  StubMalwareScanner,
+} from './lib/storage/storage-service.js';
 import type { SessionStore } from './middleware/authenticate.js';
 import { AdminController } from './modules/admin/admin.controller.js';
 import { AdminRepository } from './modules/admin/admin.repository.js';
@@ -26,6 +32,9 @@ import { MfaService } from './modules/mfa/mfa.service.js';
 import { UsersController } from './modules/users/users.controller.js';
 import { UsersRepository } from './modules/users/users.repository.js';
 import { UsersService } from './modules/users/users.service.js';
+import { VaultController } from './modules/vault/vault.controller.js';
+import { VaultRepository } from './modules/vault/vault.repository.js';
+import { VaultService } from './modules/vault/vault.service.js';
 
 export interface AppContainer {
   readonly config: AppConfig;
@@ -36,17 +45,22 @@ export interface AppContainer {
   readonly globalRateLimiter: RateLimiterAbstract;
   readonly authIpLimiter: RateLimiterAbstract;
   readonly loginAccountLimiter: RateLimiterAbstract;
+  readonly revealRateLimiter: RateLimiterAbstract;
+  readonly uploadRateLimiter: RateLimiterAbstract;
   readonly readiness: ReadinessChecker;
   readonly keyWrapper: KeyWrapper;
   readonly jwtService: JwtService;
   readonly auditLogger: AuditLogger;
   readonly mailSender: MailSender;
+  readonly storageService: StorageService;
+  readonly scanner: Scanner;
   readonly sessionStore: SessionStore;
   readonly authController: AuthController;
   readonly mfaController: MfaController;
   readonly usersController: UsersController;
   readonly auditController: AuditController;
   readonly adminController: AdminController;
+  readonly vaultController: VaultController;
   close(): Promise<void>;
 }
 
@@ -97,6 +111,20 @@ export function createContainer(
     keyPrefix: 'rl:auth:acct',
     points: overrides?.loginAccountPoints ?? 20,
     duration: 900,
+  });
+
+  const revealRateLimiter = new RateLimiterRedis({
+    storeClient: redis,
+    keyPrefix: 'rl:vault:reveal',
+    points: 30,
+    duration: 60,
+  });
+
+  const uploadRateLimiter = new RateLimiterRedis({
+    storeClient: redis,
+    keyPrefix: 'rl:vault:upload',
+    points: 20,
+    duration: 60,
   });
 
   const readiness: ReadinessChecker = {
@@ -183,6 +211,19 @@ export function createContainer(
   });
   const adminController = new AdminController(adminService);
 
+  const storageService = new LocalStorageService(config.STORAGE_DIR);
+  const scanner = new StubMalwareScanner();
+  const vaultRepo = new VaultRepository(prisma);
+  const vaultService = new VaultService({
+    repo: vaultRepo,
+    audit: auditLogger,
+    keyWrapper,
+    storage: storageService,
+    scanner,
+    clock,
+  });
+  const vaultController = new VaultController(vaultService);
+
   return {
     config,
     logger,
@@ -192,17 +233,22 @@ export function createContainer(
     globalRateLimiter,
     authIpLimiter,
     loginAccountLimiter,
+    revealRateLimiter,
+    uploadRateLimiter,
     readiness,
     keyWrapper,
     jwtService,
     auditLogger,
     mailSender,
+    storageService,
+    scanner,
     sessionStore,
     authController,
     mfaController,
     usersController,
     auditController,
     adminController,
+    vaultController,
     async close(): Promise<void> {
       await prisma.$disconnect();
       await redis.quit();

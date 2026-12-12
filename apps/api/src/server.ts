@@ -16,11 +16,14 @@ function startServer(): void {
       sessionStore: container.sessionStore,
       authIpLimiter: container.authIpLimiter,
       loginAccountLimiter: container.loginAccountLimiter,
+      revealRateLimiter: container.revealRateLimiter,
+      uploadRateLimiter: container.uploadRateLimiter,
       authController: container.authController,
       mfaController: container.mfaController,
       usersController: container.usersController,
       auditController: container.auditController,
       adminController: container.adminController,
+      vaultController: container.vaultController,
     },
   });
 

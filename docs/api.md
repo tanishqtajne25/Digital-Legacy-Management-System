@@ -48,3 +48,33 @@ Base URL: `/api/v1`
 | `PATCH`              | `/api/v1/admin/users/:id/status`              | Admin + StepUp | Lock/disable/enable user; cannot modify self; revokes sessions.         |
 | `POST / DELETE`      | `/api/v1/admin/users/:id/roles/:role`         | Admin + StepUp | Grant/revoke `VERIFIER`/`ADMIN`; blocks removing own last `ADMIN`.      |
 | `GET / POST / PATCH` | `/api/v1/admin/issuers`, `/admin/issuers/:id` | Admin + StepUp | Trusted-issuer registry with SPKI PEM validation.                       |
+
+## Vault & Encrypted Files (Phase 5)
+
+| Method   | Path                               | Access         | Notes                                                                           |
+| -------- | ---------------------------------- | -------------- | ------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/asset-categories`         | Auth           | Lookup list of asset categories.                                                |
+| `GET`    | `/api/v1/assets`                   | Owner          | Cursor-paginated asset metadata (never secrets).                                |
+| `POST`   | `/api/v1/assets`                   | Owner          | Creates asset with server-side envelope-encrypted secret.                       |
+| `GET`    | `/api/v1/assets/:id`               | Owner          | Asset metadata + file metadata (`404` if non-owned).                            |
+| `PATCH`  | `/api/v1/assets/:id`               | Owner          | Updates metadata and/or re-encrypts secret with fresh DEK/nonce.                |
+| `DELETE` | `/api/v1/assets/:id`               | Owner + StepUp | Blocked (`409`) if active releases exist; removes encrypted blobs.              |
+| `POST`   | `/api/v1/assets/:id/reveal`        | Owner + StepUp | Decrypts secret (`Cache-Control: no-store`); audited `asset.secret.revealed`.   |
+| `POST`   | `/api/v1/assets/:id/files`         | Owner          | Multipart upload; size cap, magic-byte check, malware scan, encrypted at rest.  |
+| `GET`    | `/api/v1/assets/:id/files/:fileId` | Owner + StepUp | Decrypts and streams attachment (`attachment`, `nosniff`, `no-store`); audited. |
+| `DELETE` | `/api/v1/assets/:id/files/:fileId` | Owner          | Deletes attachment metadata and encrypted blob.                                 |
+
+## Vault & Encrypted Files (Phase 5)
+
+| Method   | Path                               | Access         | Notes                                                                           |
+| -------- | ---------------------------------- | -------------- | ------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/asset-categories`         | Auth           | Lookup list of asset categories.                                                |
+| `GET`    | `/api/v1/assets`                   | Owner          | Cursor-paginated asset metadata (never secrets).                                |
+| `POST`   | `/api/v1/assets`                   | Owner          | Creates asset with server-side envelope-encrypted secret.                       |
+| `GET`    | `/api/v1/assets/:id`               | Owner          | Asset metadata + file metadata (`404` if non-owned).                            |
+| `PATCH`  | `/api/v1/assets/:id`               | Owner          | Updates metadata and/or re-encrypts secret with fresh DEK/nonce.                |
+| `DELETE` | `/api/v1/assets/:id`               | Owner + StepUp | Blocked (`409`) if active releases exist; removes encrypted blobs.              |
+| `POST`   | `/api/v1/assets/:id/reveal`        | Owner + StepUp | Decrypts secret (`Cache-Control: no-store`); audited `asset.secret.revealed`.   |
+| `POST`   | `/api/v1/assets/:id/files`         | Owner          | Multipart upload; size cap, magic-byte check, malware scan, encrypted at rest.  |
+| `GET`    | `/api/v1/assets/:id/files/:fileId` | Owner + StepUp | Decrypts and streams attachment (`attachment`, `nosniff`, `no-store`); audited. |
+| `DELETE` | `/api/v1/assets/:id/files/:fileId` | Owner          | Deletes attachment metadata and encrypted blob.                                 |

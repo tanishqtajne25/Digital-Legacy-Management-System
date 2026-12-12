@@ -25,6 +25,8 @@ import type { MfaController } from './modules/mfa/mfa.controller.js';
 import { createMfaRouter } from './modules/mfa/mfa.routes.js';
 import type { UsersController } from './modules/users/users.controller.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
+import type { VaultController } from './modules/vault/vault.controller.js';
+import { createAssetsRouter, createVaultCategoriesRouter } from './modules/vault/vault.routes.js';
 import { createOpenApiRouter } from './openapi/openapi.js';
 
 export interface AuthWiring {
@@ -33,11 +35,14 @@ export interface AuthWiring {
   readonly sessionStore: SessionStore;
   readonly authIpLimiter: RateLimiterAbstract;
   readonly loginAccountLimiter: RateLimiterAbstract;
+  readonly revealRateLimiter?: RateLimiterAbstract | undefined;
+  readonly uploadRateLimiter?: RateLimiterAbstract | undefined;
   readonly authController: AuthController;
   readonly mfaController: MfaController;
   readonly usersController?: UsersController | undefined;
   readonly auditController?: AuditController | undefined;
   readonly adminController?: AdminController | undefined;
+  readonly vaultController?: VaultController | undefined;
 }
 
 export interface AppDependencies {
@@ -90,11 +95,14 @@ export function createApp(deps: AppDependencies): Express {
       sessionStore,
       authIpLimiter,
       loginAccountLimiter,
+      revealRateLimiter,
+      uploadRateLimiter,
       authController,
       mfaController,
       usersController,
       auditController,
       adminController,
+      vaultController,
     } = deps.authWiring;
 
     const authenticateFull = createAuthenticateMiddleware({ jwtService, sessionStore, clock });
@@ -143,6 +151,23 @@ export function createApp(deps: AppDependencies): Express {
       apiV1.use(
         '/admin',
         createAdminRouter({ controller: adminController, authenticateFull, requireStepUp }),
+      );
+    }
+    if (vaultController) {
+      apiV1.use(
+        '/asset-categories',
+        createVaultCategoriesRouter({ controller: vaultController, authenticateFull }),
+      );
+      apiV1.use(
+        '/assets',
+        createAssetsRouter({
+          controller: vaultController,
+          authenticateFull,
+          requireStepUp,
+          revealRateLimiter: revealRateLimiter ?? authIpLimiter,
+          uploadRateLimiter: uploadRateLimiter ?? authIpLimiter,
+          maxUploadMb: deps.config.MAX_UPLOAD_MB,
+        }),
       );
     }
   }

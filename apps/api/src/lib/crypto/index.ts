@@ -8,6 +8,11 @@ export {
   encryptAesGcm,
 } from './aes-gcm.js';
 export {
+  decryptWithUserVaultKey,
+  encryptWithUserVaultKey,
+  type EncryptedEnvelopeResult,
+} from './envelope.js';
+export {
   EnvKeyWrapper,
   FakeKeyWrapper,
   type KeyWrapper,

@@ -8,6 +8,12 @@ export interface WrappedKeyResult {
 export interface KeyWrapper {
   wrap(key: Buffer, aad: Buffer, kekVersion?: number): WrappedKeyResult;
   unwrap(wrappedKey: Buffer, aad: Buffer, kekVersion: number): Buffer;
+  rewrap(
+    wrappedKey: Buffer,
+    aad: Buffer,
+    oldKekVersion: number,
+    newKekVersion?: number,
+  ): WrappedKeyResult;
 }
 
 /**
@@ -48,6 +54,20 @@ export class EnvKeyWrapper implements KeyWrapper {
     }
     return decryptAesGcm(kek, wrappedKey, aad);
   }
+
+  public rewrap(
+    wrappedKey: Buffer,
+    aad: Buffer,
+    oldKekVersion: number,
+    newKekVersion = this.currentVersion,
+  ): WrappedKeyResult {
+    const plainKey = this.unwrap(wrappedKey, aad, oldKekVersion);
+    try {
+      return this.wrap(plainKey, aad, newKekVersion);
+    } finally {
+      plainKey.fill(0);
+    }
+  }
 }
 
 /**
@@ -77,5 +97,19 @@ export class FakeKeyWrapper implements KeyWrapper {
       throw new Error(`Unknown KEK version ${String(kekVersion)}`);
     }
     return decryptAesGcm(kek, wrappedKey, aad);
+  }
+
+  public rewrap(
+    wrappedKey: Buffer,
+    aad: Buffer,
+    oldKekVersion: number,
+    newKekVersion = this.currentVersion,
+  ): WrappedKeyResult {
+    const plainKey = this.unwrap(wrappedKey, aad, oldKekVersion);
+    try {
+      return this.wrap(plainKey, aad, newKekVersion);
+    } finally {
+      plainKey.fill(0);
+    }
   }
 }

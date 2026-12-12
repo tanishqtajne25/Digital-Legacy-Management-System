@@ -13,6 +13,10 @@ export function canRevokeSession(actorUserId: string, sessionOwnerId: string): b
   return actorUserId === sessionOwnerId;
 }
 
+export function isResourceOwner(actorUserId: string, resourceOwnerId: string): boolean {
+  return actorUserId === resourceOwnerId;
+}
+
 export function canChangeUserStatus(actorUserId: string, targetUserId: string): boolean {
   return actorUserId !== targetUserId;
 }

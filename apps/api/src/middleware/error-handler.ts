@@ -1,5 +1,6 @@
 import { ERROR_CODES, type ProblemDetails } from '@legacy/shared';
 import type { ErrorRequestHandler, NextFunction, Request, Response } from 'express';
+import multer from 'multer';
 import type { Logger } from 'pino';
 import { AppError, BadRequestError, NotFoundError, PayloadTooLargeError } from '../lib/errors.js';
 import { getRequestId } from './request-id.js';
@@ -27,6 +28,11 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
 
     if (err instanceof AppError) {
       mappedError = err;
+    } else if (err instanceof multer.MulterError) {
+      mappedError =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? new PayloadTooLargeError('Uploaded file exceeds maximum allowed size')
+          : new BadRequestError(`Invalid upload: ${err.message}`);
     } else if (isBodyParserError(err)) {
       if (err.type === 'entity.too.large') {
         mappedError = new PayloadTooLargeError();

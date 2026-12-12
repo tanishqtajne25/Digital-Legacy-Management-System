@@ -134,11 +134,14 @@ describe('Phase 4 Authorisation, Users, Audit Chain & Admin (SEC-AUTHZ-01..06, S
         sessionStore: container.sessionStore,
         authIpLimiter: container.authIpLimiter,
         loginAccountLimiter: container.loginAccountLimiter,
+        revealRateLimiter: container.revealRateLimiter,
+        uploadRateLimiter: container.uploadRateLimiter,
         authController: container.authController,
         mfaController: container.mfaController,
         usersController: container.usersController,
         auditController: container.auditController,
         adminController: container.adminController,
+        vaultController: container.vaultController,
       },
     });
 
@@ -225,6 +228,16 @@ describe('Phase 4 Authorisation, Users, Audit Chain & Admin (SEC-AUTHZ-01..06, S
       {
         method: 'get',
         path: '/api/v1/me/sessions',
+        expected: { unauth: 401, user: 200, verifier: 200, admin: 200 },
+      },
+      {
+        method: 'get',
+        path: '/api/v1/assets',
+        expected: { unauth: 401, user: 200, verifier: 200, admin: 200 },
+      },
+      {
+        method: 'get',
+        path: '/api/v1/asset-categories',
         expected: { unauth: 401, user: 200, verifier: 200, admin: 200 },
       },
       {
