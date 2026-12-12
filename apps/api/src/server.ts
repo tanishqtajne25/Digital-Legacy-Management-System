@@ -24,6 +24,7 @@ function startServer(): void {
       auditController: container.auditController,
       adminController: container.adminController,
       vaultController: container.vaultController,
+      contactsController: container.contactsController,
     },
   });
 

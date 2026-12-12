@@ -17,6 +17,14 @@ export function isResourceOwner(actorUserId: string, resourceOwnerId: string): b
   return actorUserId === resourceOwnerId;
 }
 
+export function isVerifiedEmailMatch(
+  userEmail: string,
+  emailVerifiedAt: Date | null,
+  contactEmail: string,
+): boolean {
+  return emailVerifiedAt !== null && userEmail.toLowerCase() === contactEmail.toLowerCase();
+}
+
 export function canChangeUserStatus(actorUserId: string, targetUserId: string): boolean {
   return actorUserId !== targetUserId;
 }

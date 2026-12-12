@@ -20,6 +20,13 @@ import type { AuditController } from './modules/audit/audit.controller.js';
 import { createAdminAuditRouter, createMyAuditRouter } from './modules/audit/audit.routes.js';
 import type { AuthController } from './modules/auth/auth.controller.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
+import type { ContactsController } from './modules/contacts/contacts.controller.js';
+import {
+  createAssetGrantsSubRouter,
+  createContactsRouter,
+  createDesignationsRouter,
+  createGrantsRouter,
+} from './modules/contacts/contacts.routes.js';
 import { createHealthRouter, type ReadinessChecker } from './modules/health/health.routes.js';
 import type { MfaController } from './modules/mfa/mfa.controller.js';
 import { createMfaRouter } from './modules/mfa/mfa.routes.js';
@@ -43,6 +50,7 @@ export interface AuthWiring {
   readonly auditController?: AuditController | undefined;
   readonly adminController?: AdminController | undefined;
   readonly vaultController?: VaultController | undefined;
+  readonly contactsController?: ContactsController | undefined;
 }
 
 export interface AppDependencies {
@@ -103,6 +111,7 @@ export function createApp(deps: AppDependencies): Express {
       auditController,
       adminController,
       vaultController,
+      contactsController,
     } = deps.authWiring;
 
     const authenticateFull = createAuthenticateMiddleware({ jwtService, sessionStore, clock });
@@ -168,6 +177,24 @@ export function createApp(deps: AppDependencies): Express {
           uploadRateLimiter: uploadRateLimiter ?? authIpLimiter,
           maxUploadMb: deps.config.MAX_UPLOAD_MB,
         }),
+      );
+    }
+    if (contactsController) {
+      apiV1.use(
+        '/contacts',
+        createContactsRouter({ controller: contactsController, authenticateFull }),
+      );
+      apiV1.use(
+        '/me',
+        createDesignationsRouter({ controller: contactsController, authenticateFull }),
+      );
+      apiV1.use(
+        '/assets',
+        createAssetGrantsSubRouter({ controller: contactsController, authenticateFull }),
+      );
+      apiV1.use(
+        '/grants',
+        createGrantsRouter({ controller: contactsController, authenticateFull, requireStepUp }),
       );
     }
   }

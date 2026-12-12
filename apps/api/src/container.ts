@@ -25,6 +25,9 @@ import { AuthController } from './modules/auth/auth.controller.js';
 import { AuthRepository } from './modules/auth/auth.repository.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { RedisSessionStore } from './modules/auth/session-store.js';
+import { ContactsController } from './modules/contacts/contacts.controller.js';
+import { ContactsRepository } from './modules/contacts/contacts.repository.js';
+import { ContactsService } from './modules/contacts/contacts.service.js';
 import type { ReadinessChecker } from './modules/health/health.routes.js';
 import { MfaController } from './modules/mfa/mfa.controller.js';
 import { MfaRepository } from './modules/mfa/mfa.repository.js';
@@ -61,6 +64,7 @@ export interface AppContainer {
   readonly auditController: AuditController;
   readonly adminController: AdminController;
   readonly vaultController: VaultController;
+  readonly contactsController: ContactsController;
   close(): Promise<void>;
 }
 
@@ -224,6 +228,10 @@ export function createContainer(
   });
   const vaultController = new VaultController(vaultService);
 
+  const contactsRepo = new ContactsRepository(prisma);
+  const contactsService = new ContactsService({ repo: contactsRepo, audit: auditLogger });
+  const contactsController = new ContactsController(contactsService);
+
   return {
     config,
     logger,
@@ -249,6 +257,7 @@ export function createContainer(
     auditController,
     adminController,
     vaultController,
+    contactsController,
     async close(): Promise<void> {
       await prisma.$disconnect();
       await redis.quit();

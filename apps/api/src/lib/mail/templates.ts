@@ -46,6 +46,17 @@ export function renderNotificationEmail(input: {
         text: `Security alert: ${reason}.\nReview your account security settings if you did not initiate this action.\n`,
       };
     }
+    case 'CONTACT_DESIGNATED': {
+      const ownerName =
+        typeof payload['ownerName'] === 'string' ? payload['ownerName'] : 'An account owner';
+      const relationship =
+        typeof payload['relationship'] === 'string' ? payload['relationship'] : 'contact';
+      return {
+        to: recipientEmail,
+        subject: 'You were designated as a digital legacy contact',
+        text: `${ownerName} has designated you (${relationship}) as a trusted contact on the Digital Legacy Platform.\nSign in with this verified email address to view your designations.\n`,
+      };
+    }
     default: {
       return {
         to: recipientEmail,

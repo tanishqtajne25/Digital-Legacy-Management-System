@@ -64,17 +64,16 @@ Base URL: `/api/v1`
 | `GET`    | `/api/v1/assets/:id/files/:fileId` | Owner + StepUp | Decrypts and streams attachment (`attachment`, `nosniff`, `no-store`); audited. |
 | `DELETE` | `/api/v1/assets/:id/files/:fileId` | Owner          | Deletes attachment metadata and encrypted blob.                                 |
 
-## Vault & Encrypted Files (Phase 5)
+## Contacts & Release Grants (Phase 6)
 
-| Method   | Path                               | Access         | Notes                                                                           |
-| -------- | ---------------------------------- | -------------- | ------------------------------------------------------------------------------- |
-| `GET`    | `/api/v1/asset-categories`         | Auth           | Lookup list of asset categories.                                                |
-| `GET`    | `/api/v1/assets`                   | Owner          | Cursor-paginated asset metadata (never secrets).                                |
-| `POST`   | `/api/v1/assets`                   | Owner          | Creates asset with server-side envelope-encrypted secret.                       |
-| `GET`    | `/api/v1/assets/:id`               | Owner          | Asset metadata + file metadata (`404` if non-owned).                            |
-| `PATCH`  | `/api/v1/assets/:id`               | Owner          | Updates metadata and/or re-encrypts secret with fresh DEK/nonce.                |
-| `DELETE` | `/api/v1/assets/:id`               | Owner + StepUp | Blocked (`409`) if active releases exist; removes encrypted blobs.              |
-| `POST`   | `/api/v1/assets/:id/reveal`        | Owner + StepUp | Decrypts secret (`Cache-Control: no-store`); audited `asset.secret.revealed`.   |
-| `POST`   | `/api/v1/assets/:id/files`         | Owner          | Multipart upload; size cap, magic-byte check, malware scan, encrypted at rest.  |
-| `GET`    | `/api/v1/assets/:id/files/:fileId` | Owner + StepUp | Decrypts and streams attachment (`attachment`, `nosniff`, `no-store`); audited. |
-| `DELETE` | `/api/v1/assets/:id/files/:fileId` | Owner          | Deletes attachment metadata and encrypted blob.                                 |
+| Method   | Path                        | Access         | Notes                                                                      |
+| -------- | --------------------------- | -------------- | -------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/contacts`          | Owner          | Cursor-paginated contacts list.                                            |
+| `POST`   | `/api/v1/contacts`          | Owner          | Creates contact and enqueues `CONTACT_DESIGNATED` outbox notification.     |
+| `PATCH`  | `/api/v1/contacts/:id`      | Owner          | Updates owned contact (`404` if foreign).                                  |
+| `DELETE` | `/api/v1/contacts/:id`      | Owner          | Blocked (`409`) if claims reference this contact.                          |
+| `GET`    | `/api/v1/me/designations`   | Auth           | Owners who designated caller's verified email (never asset secrets/names). |
+| `GET`    | `/api/v1/assets/:id/grants` | Owner          | Lists release grants for an owned asset.                                   |
+| `POST`   | `/api/v1/assets/:id/grants` | Owner          | Same-owner grant creation (`INCAPACITY` requires `accessDays`).            |
+| `PATCH`  | `/api/v1/grants/:id`        | Owner          | Updates grant; blocked (`409`) if referenced by a release.                 |
+| `DELETE` | `/api/v1/grants/:id`        | Owner + StepUp | Deletes grant; blocked (`409`) if referenced by a release.                 |

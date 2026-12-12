@@ -4,6 +4,7 @@ import {
   canModifyUserRole,
   canRevokeSession,
   hasAnyRole,
+  isVerifiedEmailMatch,
 } from './policies.js';
 
 describe('authz pure policies (SEC-AUTHZ-02..04)', () => {
@@ -41,5 +42,23 @@ describe('authz pure policies (SEC-AUTHZ-02..04)', () => {
       activeAdminCount: 2,
     });
     expect(allowed).toEqual({ allowed: true });
+  });
+
+  it('requires verified email for contact designation matching', () => {
+    expect(isVerifiedEmailMatch('alice@test.example', null, 'alice@test.example')).toBe(false);
+    expect(
+      isVerifiedEmailMatch(
+        'alice@test.example',
+        new Date('2026-01-01T00:00:00Z'),
+        'alice@test.example',
+      ),
+    ).toBe(true);
+    expect(
+      isVerifiedEmailMatch(
+        'alice@test.example',
+        new Date('2026-01-01T00:00:00Z'),
+        'bob@test.example',
+      ),
+    ).toBe(false);
   });
 });
