@@ -1,0 +1,10 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --color-navy: #0b1528;
+  --color-navy-elevated: #13213c;
+  --color-canvas: #f6f8fc;
+  --color-brand: #2563eb;
+  --color-brand-indigo: #4f46e5;
+}

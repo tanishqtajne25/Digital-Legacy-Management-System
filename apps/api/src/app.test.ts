@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { Writable } from 'node:stream';
 import { ERROR_CODES } from '@legacy/shared';
 import type { Request, Response } from 'express';
@@ -226,5 +228,17 @@ describe('Phase 2 API skeleton unit tests', () => {
     expect(logs).toContain('req-custom-123456');
     expect(logs).not.toContain('super-secret-jwt');
     expect(logs).not.toContain('secret-cookie');
+  });
+
+  it('enforces CSP-compatible web HTML and disabled production sourcemaps (SEC-WEB-02)', () => {
+    const html = readFileSync(path.resolve(import.meta.dirname, '../../web/index.html'), 'utf8');
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i);
+    expect(html).not.toMatch(/\son\w+=/i);
+
+    const viteCfg = readFileSync(
+      path.resolve(import.meta.dirname, '../../web/vite.config.ts'),
+      'utf8',
+    );
+    expect(viteCfg).toContain('sourcemap: false');
   });
 });

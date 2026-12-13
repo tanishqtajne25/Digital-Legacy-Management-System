@@ -14,6 +14,7 @@ export default tseslint.config(
       'vitest.config.ts',
       'prettier.config.mjs',
       'commitlint.config.mjs',
+      'apps/web/vite.config.ts',
     ],
   },
   js.configs.recommended,
@@ -47,7 +48,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/*.test.ts', '**/*.int.test.ts'],
+    files: ['**/*.test.ts', '**/*.test.tsx', '**/*.int.test.ts'],
     rules: {
       '@typescript-eslint/explicit-module-boundary-types': 'off',
     },
