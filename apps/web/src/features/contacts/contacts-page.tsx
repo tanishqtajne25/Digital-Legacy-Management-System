@@ -71,7 +71,7 @@ export function ContactsPage(): ReactElement {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Designated Contacts</h1>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-slate-600">
           People you designate as beneficiaries or guardians. Matched later by verified email.
         </p>
       </div>
@@ -169,7 +169,7 @@ export function ContactsPage(): ReactElement {
                       </span>
                       <div>
                         <p className="text-sm font-semibold text-slate-900">{contact.fullName}</p>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-slate-600">
                           {contact.email} · {contact.relationship.replace('_', ' ')}
                         </p>
                       </div>

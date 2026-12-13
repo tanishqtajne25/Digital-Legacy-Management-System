@@ -20,7 +20,7 @@ Base URL: `/api/v1`
 | `POST` | `/api/v1/auth/register`         | Public                 | Enumeration-safe `202`; sends `EMAIL_VERIFY` outbox email.                                            |
 | `POST` | `/api/v1/auth/verify-email`     | Public                 | Consumes 24h one-time token; activates account.                                                       |
 | `POST` | `/api/v1/auth/login`            | Public                 | Enumeration-safe; returns `{ mfaRequired: true, mfaToken }` or pre-MFA token if MFA not yet enrolled. |
-| `POST` | `/api/v1/auth/login/mfa`        | Public (`mfaToken`)    | Single-use TOTP or recovery code -> access JWT + `__Host-refresh` httpOnly cookie.                    |
+| `POST` | `/api/v1/auth/login/mfa`        | Public (`mfaToken`)    | Single-use TOTP or recovery code -> access JWT + `__Host-refresh` (`Path=/`) httpOnly cookie.         |
 | `POST` | `/api/v1/auth/refresh`          | Cookie + CSRF          | Requires `X-Requested-With` + exact `Origin`; rotates token and revokes session on reuse.             |
 | `POST` | `/api/v1/auth/logout`           | Auth + CSRF            | Revokes current session.                                                                              |
 | `POST` | `/api/v1/auth/logout-all`       | Auth                   | Revokes all active sessions.                                                                          |

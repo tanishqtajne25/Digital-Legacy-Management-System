@@ -122,7 +122,7 @@ export function VerifierDetailPage(): ReactElement {
               <TriggerBadge trigger={claim.trigger} />
               <ClaimStatusBadge status={claim.status} />
             </div>
-            <p className="text-xs text-slate-500">Account Owner: {claim.ownerName}</p>
+            <p className="text-xs text-slate-600">Account Owner: {claim.ownerName}</p>
           </div>
         </div>
       </div>
@@ -165,7 +165,7 @@ export function VerifierDetailPage(): ReactElement {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="text-sm font-semibold text-slate-900">{doc.originalName}</p>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-600">
                         {doc.docType.replaceAll('_', ' ')} · {doc.mimeType} · {doc.sizeBytes} bytes
                       </p>
                     </div>
@@ -201,7 +201,7 @@ export function VerifierDetailPage(): ReactElement {
                         <span className="font-semibold">{v.method}</span>
                         <VerificationSignalBadge result={v.result} />
                         {v.confidence !== null ? (
-                          <span className="text-slate-400">
+                          <span className="text-slate-600">
                             ({String(Math.round(v.confidence * 100))}%)
                           </span>
                         ) : null}

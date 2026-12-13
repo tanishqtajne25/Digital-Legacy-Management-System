@@ -38,7 +38,7 @@ export function CardDescription({
   className,
   ...props
 }: HTMLAttributes<HTMLParagraphElement>): ReactElement {
-  return <p className={cn('text-sm text-slate-500', className)} {...props} />;
+  return <p className={cn('text-sm text-slate-600', className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>): ReactElement {
@@ -140,7 +140,7 @@ export function EmptyState({
   return (
     <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center">
       <p className="text-sm font-semibold text-slate-900">{title}</p>
-      <p className="mt-1 text-xs text-slate-500">{description}</p>
+      <p className="mt-1 text-xs text-slate-600">{description}</p>
       {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
     </div>
   );
@@ -157,7 +157,7 @@ export function Spinner({
     <div
       role="status"
       aria-live="polite"
-      className={cn('inline-flex items-center gap-2 text-sm text-slate-500', className)}
+      className={cn('inline-flex items-center gap-2 text-sm text-slate-600', className)}
     >
       <Loader2 className="h-4 w-4 animate-spin text-blue-600" aria-hidden="true" />
       <span>{label}</span>

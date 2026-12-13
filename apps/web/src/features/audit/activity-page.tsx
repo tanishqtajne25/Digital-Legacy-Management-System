@@ -40,13 +40,13 @@ export function ActivityPage(): ReactElement {
               {row.original.entityId ? `:${row.original.entityId.slice(0, 8)}` : ''}
             </span>
           ) : (
-            <span className="text-slate-400">—</span>
+            <span className="text-slate-600">—</span>
           ),
       },
       {
         header: 'IP Address',
         cell: ({ row }) => (
-          <span className="font-mono text-xs text-slate-500">{row.original.ip ?? '—'}</span>
+          <span className="font-mono text-xs text-slate-600">{row.original.ip ?? '—'}</span>
         ),
       },
     ],
@@ -60,7 +60,7 @@ export function ActivityPage(): ReactElement {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Audit &amp; Activity Log
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-600">
             Append-only, hash-chained trail of security and vault actions on your account.
           </p>
         </div>

@@ -60,7 +60,7 @@ export function AdminIssuersPage(): ReactElement {
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">
           Trusted Issuer Registry
         </h1>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-slate-600">
           Public keys (Ed25519 / ECDSA P-256 SPKI PEM) used to verify QR/signature certificates.
         </p>
       </div>
@@ -160,7 +160,7 @@ export function AdminIssuersPage(): ReactElement {
                           {issuer.isActive ? 'Active' : 'Inactive'}
                         </Badge>
                       </div>
-                      <p className="mt-1 font-mono text-[11px] text-slate-400">
+                      <p className="mt-1 font-mono text-[11px] text-slate-600">
                         {issuer.publicKeyPem.split('\n').slice(1, 2).join('') || issuer.id}
                       </p>
                     </div>

@@ -43,7 +43,7 @@ export function ReleasesPage(): ReactElement {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             {focusedRelease ? focusedRelease.assetName : 'Released Assets'}
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-600">
             Assets unlocked to you under verified claims and active policy windows.
           </p>
         </div>
@@ -127,7 +127,7 @@ export function ReleasesPage(): ReactElement {
 
             {revealed?.releaseId === focusedRelease.id && revealed.files.length > 0 ? (
               <div className="space-y-2 border-t border-slate-200 pt-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Released Attachments
                 </p>
                 <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
@@ -138,7 +138,7 @@ export function ReleasesPage(): ReactElement {
                     >
                       <span>
                         {file.originalName}{' '}
-                        <span className="text-xs text-slate-400">({file.sizeBytes} bytes)</span>
+                        <span className="text-xs text-slate-600">({file.sizeBytes} bytes)</span>
                       </span>
                       <Button
                         type="button"
@@ -190,7 +190,7 @@ export function ReleasesPage(): ReactElement {
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-600">
                   Window starts {new Date(rel.availableFrom).toLocaleDateString()}
                   {rel.expiresAt ? ` · Ends ${new Date(rel.expiresAt).toLocaleDateString()}` : ''}
                 </p>

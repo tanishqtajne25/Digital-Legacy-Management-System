@@ -1,6 +1,6 @@
-# Platform Architecture (Phases 0–11)
+# Platform Architecture (Phases 0–12)
 
-This document explains **what** was built across Phases 0–11 of the Secure Digital Legacy Management Platform, **why** key architectural and security decisions were made, and **how** the pieces fit together.
+This document explains **what** was built across Phases 0–12 of the Secure Digital Legacy Management Platform, **why** key architectural and security decisions were made, and **how** the pieces fit together.
 
 ---
 
@@ -178,6 +178,11 @@ sequenceDiagram
   - **Secret handling (`SEC-WEB-04`):** Owner asset reveals and claimant release reveals use `gcTime: 0` mutations, mask values by default inside `SecretMaskViewer`, auto-hide after 30 seconds, and auto-clear clipboard copies via `copyWithAutoClear` after 30 seconds.
   - **Transparent Step-Up UX (`SEC-AUTH-07`):** `StepUpProvider` intercepts `STEP_UP_REQUIRED` errors globally across destructive and decryption flows (reveal, file downloads, grant deletion, password/MFA/policy changes, contest/revoke, verifier approve/reject, admin user/issuer edits), prompts `StepUpDialog` for a fresh TOTP code, and retries cleanly without duplicating dialog plumbing per page.
 
+### Phase 12: End-to-End Verification, Deployment Hardening & Delivery
+
+- **What we did:** Added cross-role Playwright E2E + `@axe-core/playwright` WCAG 2.1 AA test suite covering full Death & Incapacity scenarios ([legacy.e2e.spec.ts](file:///C:/Users/HP/Desktop/Btech%20Project/tests/e2e/legacy.e2e.spec.ts)), production multi-stage non-root Dockerfiles ([api.Dockerfile](file:///C:/Users/HP/Desktop/Btech%20Project/docker/api.Dockerfile), [web.Dockerfile](file:///C:/Users/HP/Desktop/Btech%20Project/docker/web.Dockerfile)), Caddy TLS reverse proxy enforcing §9.7 HSTS/CSP headers ([Caddyfile](file:///C:/Users/HP/Desktop/Btech%20Project/docker/caddy/Caddyfile)), production Compose ([docker-compose.prod.yml](file:///C:/Users/HP/Desktop/Btech%20Project/docker-compose.prod.yml)), verified PostgreSQL backup & restore drill ([backup-restore-drill.ps1](file:///C:/Users/HP/Desktop/Btech%20Project/scripts/backup-restore-drill.ps1)), CI workflow updates ([ci.yml](file:///C:/Users/HP/Desktop/Btech%20Project/.github/workflows/ci.yml)), [README.md](file:///C:/Users/HP/Desktop/Btech%20Project/README.md), [user-guide.md](file:///C:/Users/HP/Desktop/Btech%20Project/docs/user-guide.md), [deployment.md](file:///C:/Users/HP/Desktop/Btech%20Project/docs/deployment.md), and [demo-script.md](file:///C:/Users/HP/Desktop/Btech%20Project/docs/demo-script.md).
+- **Why & How:** Running E2E against the compiled Vite bundle (`vite preview`) + real PostgreSQL/Redis caught and fixed three genuine integration issues: optional blank phone inputs in RHF, deferred `accessDays` null-to-0 coercion, MFA recovery-code acknowledgment before session promotion, post-logout redirect leakage across users, and the RFC 6265bis conflict between `__Host-refresh` and `Path=/api/v1/auth` (fixed cleanly to `Path=/`).
+
 ---
 
 ## 5. Developer Playbook (What Every Developer Must Know)
@@ -320,7 +325,7 @@ npm run test:integration
 
 ---
 
-## 6. Honest Scope & What Comes Next
+## 6. Honest Scope & Limitations (v1.0)
 
-- **Current intentional v1 trade-offs:** Server-assisted envelope encryption (`KEK` in server environment), local filesystem storage behind `StorageService`, and an EICAR-capable stub behind `Scanner` are abstracted behind clean interfaces so KMS/S3/ClamAV adapters can replace them without changing domain logic.
-- **Not yet built:** Playwright E2E, production reverse-proxy/TLS Dockerfiles, OWASP ZAP baseline + Trivy scan, and backup restore drill (**Phase 12**).
+- **Current intentional v1 trade-offs:** Server-assisted envelope encryption (`KEK` in server environment), local filesystem storage behind `StorageService`, and an EICAR-capable stub behind `Scanner` are abstracted behind clean interfaces so KMS/S3/ClamAV adapters can replace them without changing domain logic. Certificate checks verify structure, OCR consistency, QR format, and Ed25519/ECDSA signatures against a simulated admin-managed registry plus mandatory human review, rather than external civil government APIs.
+- **v1.0 Delivery Status:** All 12 planned phases (0–12) are implemented, verified (`verify`, `test:integration`, `test:e2e`, `backup-restore-drill`), and tagged `v1.0`. Stretch items deferred post-v1 per YAGNI include PostgreSQL RLS (`SEC-AUTHZ-07`), Shamir-split VK, ClamAV container integration, and external OWASP ZAP/Trivy runtime pipeline execution.

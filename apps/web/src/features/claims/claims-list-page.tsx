@@ -23,7 +23,7 @@ export function ClaimsListPage(): ReactElement {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Filed Claims</h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-600">
             Track claims you have filed for designated accounts through verification and release.
           </p>
         </div>
@@ -70,7 +70,7 @@ export function ClaimsListPage(): ReactElement {
                 </div>
               </CardHeader>
               <CardContent className="flex items-center justify-between gap-2">
-                <span className="font-mono text-xs text-slate-400">#{claim.id.slice(0, 8)}</span>
+                <span className="font-mono text-xs text-slate-600">#{claim.id.slice(0, 8)}</span>
                 <Button asChild variant="outline" size="sm">
                   <Link to={`/claims/${claim.id}`}>
                     Open Claim

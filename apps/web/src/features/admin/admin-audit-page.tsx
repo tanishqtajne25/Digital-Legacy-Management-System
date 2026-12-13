@@ -39,7 +39,7 @@ export function AdminAuditPage(): ReactElement {
       {
         header: 'Actor',
         cell: ({ row }) => (
-          <span className="font-mono text-xs text-slate-500">
+          <span className="font-mono text-xs text-slate-600">
             {row.original.actorUserId ? row.original.actorUserId.slice(0, 8) : 'system'}
           </span>
         ),
@@ -51,7 +51,7 @@ export function AdminAuditPage(): ReactElement {
       {
         header: 'Target',
         cell: ({ row }) => (
-          <span className="font-mono text-xs text-slate-500">{row.original.entityType ?? '—'}</span>
+          <span className="font-mono text-xs text-slate-600">{row.original.entityType ?? '—'}</span>
         ),
       },
     ],
@@ -65,7 +65,7 @@ export function AdminAuditPage(): ReactElement {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             System Audit &amp; Chain Integrity
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-600">
             Global append-only audit log with SHA-256 hash-chain verification.
           </p>
         </div>

@@ -56,7 +56,7 @@ export function AdminUsersPage(): ReactElement {
         cell: ({ row }) => (
           <div>
             <p className="font-semibold text-slate-900">{row.original.fullName}</p>
-            <p className="text-xs text-slate-500">{row.original.email}</p>
+            <p className="text-xs text-slate-600">{row.original.email}</p>
           </div>
         ),
       },
@@ -150,7 +150,7 @@ export function AdminUsersPage(): ReactElement {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Admin User Management
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-600">
             Manage account statuses and VERIFIER / ADMIN privileges under step-up verification.
           </p>
         </div>

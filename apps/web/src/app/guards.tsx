@@ -9,7 +9,7 @@ export function RequireAuth({
 }: {
   readonly allowPreMfa?: boolean;
 }): ReactElement {
-  const { isBootstrapping, isAuthenticated, mfaCompleted } = useAuth();
+  const { isBootstrapping, isAuthenticated, mfaCompleted, wasLoggedOut } = useAuth();
   const location = useLocation();
 
   if (isBootstrapping) {
@@ -21,7 +21,13 @@ export function RequireAuth({
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    return (
+      <Navigate
+        to="/login"
+        replace
+        {...(wasLoggedOut ? {} : { state: { from: location.pathname } })}
+      />
+    );
   }
 
   if (!mfaCompleted && !allowPreMfa) {

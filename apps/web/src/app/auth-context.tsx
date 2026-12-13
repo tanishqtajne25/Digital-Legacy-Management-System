@@ -36,6 +36,7 @@ export interface AuthContextValue {
   readonly isBootstrapping: boolean;
   readonly isAuthenticated: boolean;
   readonly mfaCompleted: boolean;
+  readonly wasLoggedOut: boolean;
   readonly establishSession: (accessToken: string) => Promise<void>;
   readonly refreshProfile: () => Promise<void>;
   readonly logout: () => Promise<void>;
@@ -46,17 +47,21 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { readonly children: ReactNode }): ReactElement {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<CurrentUserProfile | null>(null);
+  const [hasToken, setHasToken] = useState<boolean>(() => getAccessToken() !== null);
   const [mfaCompleted, setMfaCompleted] = useState(false);
+  const [wasLoggedOut, setWasLoggedOut] = useState(false);
   const [isBootstrapping, setIsBootstrapping] = useState(true);
 
   const clearClientSession = useCallback((): void => {
     setAccessToken(null);
+    setHasToken(false);
     setUser(null);
     setMfaCompleted(false);
     queryClient.clear();
   }, [queryClient]);
 
   const loadUserFromToken = useCallback(async (token: string): Promise<void> => {
+    setHasToken(true);
     const amr = decodeJwtAmr(token);
     setMfaCompleted(amr.includes('mfa'));
     if (!amr.includes('mfa')) {
@@ -98,6 +103,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }): Re
 
   const establishSession = useCallback(
     async (token: string): Promise<void> => {
+      setWasLoggedOut(false);
       setAccessToken(token);
       await loadUserFromToken(token);
     },
@@ -112,11 +118,12 @@ export function AuthProvider({ children }: { readonly children: ReactNode }): Re
   }, [loadUserFromToken]);
 
   const logout = useCallback(async (): Promise<void> => {
+    setWasLoggedOut(true);
     await logoutSession();
     clearClientSession();
   }, [clearClientSession]);
 
-  const isAuthenticated = user !== null || getAccessToken() !== null;
+  const isAuthenticated = user !== null || hasToken;
 
   const idle = useIdleTimer({
     enabled: isAuthenticated && !isBootstrapping,
@@ -133,6 +140,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }): Re
       isBootstrapping,
       isAuthenticated,
       mfaCompleted,
+      wasLoggedOut,
       establishSession,
       refreshProfile,
       logout,
@@ -142,6 +150,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }): Re
       isBootstrapping,
       isAuthenticated,
       mfaCompleted,
+      wasLoggedOut,
       establishSession,
       refreshProfile,
       logout,

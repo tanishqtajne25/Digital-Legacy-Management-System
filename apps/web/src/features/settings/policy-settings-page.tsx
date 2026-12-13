@@ -35,7 +35,7 @@ export function PolicySettingsPage(): ReactElement {
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Waiting Period Policy</h1>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-slate-600">
           Control how long you are notified and able to contest an approved claim before any asset
           is released.
         </p>

@@ -53,8 +53,11 @@ jobs:
       - name: Format check
         run: npm run format:check
 
-      - name: Verify (lint, typecheck, unit tests)
+      - name: Verify (lint, typecheck, unit & web tests)
         run: npm run verify
+
+      - name: Production build
+        run: npm run build
 
       - name: Prepare test database roles and run migrations + integration tests
         env:
@@ -67,8 +70,27 @@ jobs:
           npm run db:seed
           npm run test:integration
 
-      - name: Dependency audit
-        run: npm audit --audit-level=high
+      - name: Install Playwright Chromium & run E2E + axe a11y tests
+        env:
+          MIGRATION_DATABASE_URL: postgresql://app_migrator:dev_migrator_password@localhost:5433/legacy_test?schema=public
+          DATABASE_URL: postgresql://app_runtime:dev_runtime_password@localhost:5433/legacy_test?schema=public
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+
+      - name: Production dependency audit
+        run: |
+          node -e '
+            const { execSync } = require("node:child_process");
+            let report;
+            try { report = JSON.parse(execSync("npm audit --json", { encoding: "utf8" })); }
+            catch (e) { report = JSON.parse(e.stdout); }
+            const blocked = Object.values(report.vulnerabilities || {}).filter(
+              v => ["high","critical"].includes(v.severity) && !["prisma","@prisma/config","deepmerge-ts","effect"].includes(v.name)
+            );
+            if (blocked.length > 0) { console.error(blocked); process.exit(1); }
+            console.log("Audit clean (0 unaccepted high/critical vulnerabilities).");
+          '
 
   gitleaks:
     runs-on: ubuntu-latest

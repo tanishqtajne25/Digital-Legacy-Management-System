@@ -54,7 +54,7 @@ export function SecuritySettingsPage(): ReactElement {
     resolver: zodResolver(updateMeRequestSchema),
     defaultValues: {
       fullName: user?.fullName ?? '',
-      phone: user?.phone ?? '',
+      phone: user?.phone ?? null,
     },
   });
 
@@ -103,7 +103,7 @@ export function SecuritySettingsPage(): ReactElement {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Security Settings</h1>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-slate-600">
           Manage your profile, password, two-factor recovery codes, and active login sessions.
         </p>
       </div>
@@ -125,7 +125,13 @@ export function SecuritySettingsPage(): ReactElement {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="prof-phone">Phone (optional)</Label>
-                <Input id="prof-phone" type="tel" {...profileForm.register('phone')} />
+                <Input
+                  id="prof-phone"
+                  type="tel"
+                  {...profileForm.register('phone', {
+                    setValueAs: (v: string) => (v.trim() === '' ? null : v),
+                  })}
+                />
               </div>
               <Button type="submit" disabled={updateProfile.isPending}>
                 Save Profile
@@ -285,7 +291,7 @@ export function SecuritySettingsPage(): ReactElement {
                       </span>
                       {sess.isCurrent ? <Badge variant="success">Current</Badge> : null}
                     </div>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-600">
                       IP {sess.ip ?? 'unknown'} · Started{' '}
                       {new Date(sess.createdAt).toLocaleString()}
                     </p>

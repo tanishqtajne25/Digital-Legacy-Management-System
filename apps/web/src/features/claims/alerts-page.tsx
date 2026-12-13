@@ -67,7 +67,7 @@ export function AlertsPage(): ReactElement {
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">
           Security Alerts &amp; Claims Against Vault
         </h1>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-slate-600">
           Review active or historical claims targeting your vault and contest unauthorized activity.
         </p>
       </div>

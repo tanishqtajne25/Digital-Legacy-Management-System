@@ -45,7 +45,7 @@ export function VerifierQueuePage(): ReactElement {
       {
         header: 'Submitted',
         cell: ({ row }) => (
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-slate-600">
             {row.original.submittedAt
               ? new Date(row.original.submittedAt).toLocaleString()
               : 'Not submitted'}
@@ -74,7 +74,7 @@ export function VerifierQueuePage(): ReactElement {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Verifier Review Queue
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-600">
             Independent human review of claim evidence with strict separation of duties.
           </p>
         </div>

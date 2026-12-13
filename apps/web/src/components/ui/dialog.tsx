@@ -73,7 +73,7 @@ export function DialogDescription({
   ...props
 }: DialogPrimitive.DialogDescriptionProps): ReactElement {
   return (
-    <DialogPrimitive.Description className={cn('text-sm text-slate-500', className)} {...props} />
+    <DialogPrimitive.Description className={cn('text-sm text-slate-600', className)} {...props} />
   );
 }
 

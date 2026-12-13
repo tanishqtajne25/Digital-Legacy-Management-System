@@ -41,10 +41,10 @@ export function SecretMaskViewer({
     return (
       <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
         <div className="flex items-center gap-2 font-medium text-slate-800">
-          <Eye className="h-4 w-4 text-slate-400" aria-hidden="true" />
+          <Eye className="h-4 w-4 text-slate-600" aria-hidden="true" />
           <span>Encrypted payload hidden</span>
         </div>
-        <p className="mt-1 font-mono tracking-widest text-slate-400 select-none">
+        <p className="mt-1 font-mono tracking-widest text-slate-600 select-none">
           ••••••••••••••••••••••••
         </p>
       </div>
@@ -92,7 +92,7 @@ export function SecretMaskViewer({
         <dl className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white text-sm">
           {Object.entries(secret).map(([key, value]) => (
             <div key={key} className="grid grid-cols-3 gap-2 px-3 py-2">
-              <dt className="font-medium text-slate-500">{key}</dt>
+              <dt className="font-medium text-slate-600">{key}</dt>
               <dd className="col-span-2 font-mono text-xs break-all text-slate-900">
                 {value === null ? 'null' : String(value)}
               </dd>

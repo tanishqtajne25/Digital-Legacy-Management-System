@@ -24,7 +24,7 @@ export function RegisterPage(): ReactElement {
 
   const form = useForm({
     resolver: zodResolver(registerRequestSchema),
-    defaultValues: { fullName: '', email: '', phone: '', password: '' },
+    defaultValues: { fullName: '', email: '', password: '' },
   });
 
   const onSubmit = async (values: RegisterRequest): Promise<void> => {
@@ -120,7 +120,9 @@ export function RegisterPage(): ReactElement {
                 type="tel"
                 autoComplete="tel"
                 placeholder="+91 90000 00000"
-                {...form.register('phone')}
+                {...form.register('phone', {
+                  setValueAs: (v: string) => (v.trim() === '' ? undefined : v),
+                })}
               />
               {form.formState.errors.phone ? (
                 <p className="text-xs text-red-600">{form.formState.errors.phone.message}</p>
@@ -135,7 +137,7 @@ export function RegisterPage(): ReactElement {
                 autoComplete="new-password"
                 {...form.register('password')}
               />
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 Use a strong passphrase (at least 12 characters; paste from a password manager is
                 supported).
               </p>

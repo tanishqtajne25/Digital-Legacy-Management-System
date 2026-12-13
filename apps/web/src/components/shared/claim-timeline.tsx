@@ -150,7 +150,7 @@ export function ClaimTimeline(props: ClaimTimelineProps): ReactElement {
           </span>
           <div className="min-w-0 flex-1 pb-1">
             <p className="text-sm font-semibold text-slate-900">{step.title}</p>
-            <p className="text-xs leading-relaxed text-slate-500">{step.detail}</p>
+            <p className="text-xs leading-relaxed text-slate-600">{step.detail}</p>
           </div>
         </li>
       ))}

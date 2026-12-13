@@ -73,7 +73,7 @@ export function AuthLayout(): ReactElement {
       <main className="mx-auto flex w-full max-w-md flex-1 items-center px-4 py-10">
         <Outlet />
       </main>
-      <footer className="border-t border-slate-200/80 bg-white px-6 py-4 text-center text-xs text-slate-500">
+      <footer className="border-t border-slate-200/80 bg-white px-6 py-4 text-center text-xs text-slate-600">
         Zero secrets cached in browser storage. Sessions are protected with TOTP MFA and short-lived
         in-memory tokens.
       </footer>
@@ -207,7 +207,9 @@ export function AppShellLayout(): ReactElement {
 
   return (
     <div className="flex min-h-screen bg-[#f6f8fc]">
-      <aside className="hidden w-64 shrink-0 lg:block">{sidebarContent}</aside>
+      <aside className="hidden w-64 shrink-0 lg:sticky lg:top-0 lg:block lg:h-screen">
+        {sidebarContent}
+      </aside>
 
       {mobileMenuOpen ? (
         <div className="fixed inset-0 z-40 flex lg:hidden">

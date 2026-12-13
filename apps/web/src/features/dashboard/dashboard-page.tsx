@@ -54,7 +54,7 @@ export function DashboardPage(): ReactElement {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Welcome back, {user?.fullName ?? 'Owner'}
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-600">
             Manage your encrypted digital assets, designated contacts, and legacy policies securely.
           </p>
         </div>
@@ -104,7 +104,7 @@ export function DashboardPage(): ReactElement {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-slate-500">Beneficiaries &amp; Guardians</p>
+            <p className="text-xs text-slate-600">Beneficiaries &amp; Guardians</p>
           </CardContent>
         </Card>
 
@@ -114,7 +114,7 @@ export function DashboardPage(): ReactElement {
             <CardTitle className="text-2xl">{String(user?.waitingPeriodDays ?? 7)} Days</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600">
               <Link to="/settings/policy" className="text-blue-600 hover:underline">
                 Configure window
               </Link>
@@ -131,7 +131,7 @@ export function DashboardPage(): ReactElement {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600">
               <Link to="/alerts" className="text-blue-600 hover:underline">
                 View alerts &amp; claims
               </Link>
@@ -160,7 +160,7 @@ export function DashboardPage(): ReactElement {
                 <Spinner label="Loading asset summary..." />
               </div>
             ) : assets.length === 0 ? (
-              <p className="py-6 text-center text-sm text-slate-500">
+              <p className="py-6 text-center text-sm text-slate-600">
                 No assets stored yet. Create your first encrypted record to see category metrics.
               </p>
             ) : (
@@ -201,7 +201,7 @@ export function DashboardPage(): ReactElement {
                         </span>
                         <span className="font-semibold text-slate-900">
                           {String(entry.value)}{' '}
-                          <span className="text-xs font-normal text-slate-400">
+                          <span className="text-xs font-normal text-slate-600">
                             ({String(pct)}%)
                           </span>
                         </span>
@@ -236,14 +236,14 @@ export function DashboardPage(): ReactElement {
                   </span>
                   <div>
                     <p className="text-xs font-semibold text-slate-900">{c.fullName}</p>
-                    <p className="text-[11px] text-slate-500">{c.relationship.replace('_', ' ')}</p>
+                    <p className="text-[11px] text-slate-600">{c.relationship.replace('_', ' ')}</p>
                   </div>
                 </div>
                 <Badge variant="success">Verified</Badge>
               </div>
             ))}
             {contacts.length === 0 ? (
-              <p className="text-xs text-slate-500">No contacts designated yet.</p>
+              <p className="text-xs text-slate-600">No contacts designated yet.</p>
             ) : null}
             <Button asChild variant="outline" size="sm" className="w-full">
               <Link to="/contacts">+ Add or Edit Contacts</Link>
@@ -262,13 +262,13 @@ export function DashboardPage(): ReactElement {
           </CardHeader>
           <CardContent>
             {auditItems.length === 0 ? (
-              <p className="text-xs text-slate-500">No recent audit events recorded.</p>
+              <p className="text-xs text-slate-600">No recent audit events recorded.</p>
             ) : (
               <ul className="divide-y divide-slate-100 text-sm">
                 {auditItems.slice(0, 5).map((ev) => (
                   <li key={ev.id} className="flex items-center justify-between py-2">
                     <span className="font-medium text-slate-800">{ev.action}</span>
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-600">
                       {new Date(ev.occurredAt).toLocaleString()}
                     </span>
                   </li>
@@ -287,7 +287,7 @@ export function DashboardPage(): ReactElement {
           </CardHeader>
           <CardContent>
             {incomingClaims.length === 0 ? (
-              <p className="text-xs text-slate-500">No claims targeting your vault.</p>
+              <p className="text-xs text-slate-600">No claims targeting your vault.</p>
             ) : (
               <ul className="divide-y divide-slate-100 text-sm">
                 {incomingClaims.slice(0, 4).map((c) => (

@@ -161,7 +161,7 @@ export function VaultDetailPage(): ReactElement {
           </Button>
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">{asset.name}</h1>
-            <p className="text-xs text-slate-500">{asset.categoryName}</p>
+            <p className="text-xs text-slate-600">{asset.categoryName}</p>
           </div>
         </div>
         <Button
@@ -238,7 +238,7 @@ export function VaultDetailPage(): ReactElement {
           </CardHeader>
           <CardContent>
             {asset.files.length === 0 ? (
-              <p className="text-xs text-slate-500">No attachments encrypted under this asset.</p>
+              <p className="text-xs text-slate-600">No attachments encrypted under this asset.</p>
             ) : (
               <ul className="divide-y divide-slate-100">
                 {asset.files.map((file) => (
@@ -248,7 +248,7 @@ export function VaultDetailPage(): ReactElement {
                   >
                     <div className="min-w-0">
                       <p className="truncate font-medium text-slate-900">{file.originalName}</p>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-600">
                         {file.mimeType} · {file.sizeBytes} bytes
                       </p>
                     </div>
@@ -299,7 +299,7 @@ export function VaultDetailPage(): ReactElement {
         </CardHeader>
         <CardContent className="space-y-6">
           {(grantsQuery.data ?? []).length === 0 ? (
-            <p className="text-xs text-slate-500">No release rules attached yet.</p>
+            <p className="text-xs text-slate-600">No release rules attached yet.</p>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
               {(grantsQuery.data ?? []).map((grant) => (
@@ -314,7 +314,7 @@ export function VaultDetailPage(): ReactElement {
                       </span>
                       <TriggerBadge trigger={grant.trigger} />
                     </div>
-                    <p className="text-xs text-slate-500">{grant.contactEmail}</p>
+                    <p className="text-xs text-slate-600">{grant.contactEmail}</p>
                     <p className="text-xs text-slate-700">
                       Available +{String(grant.delayDays)}d after waiting period
                       {grant.accessDays
@@ -386,7 +386,8 @@ export function VaultDetailPage(): ReactElement {
                 max={3650}
                 placeholder={selectedTrigger === 'INCAPACITY' ? 'e.g. 180' : 'Permanent'}
                 {...grantForm.register('accessDays', {
-                  setValueAs: (v: string) => (v === '' ? null : Number(v)),
+                  setValueAs: (v: unknown) =>
+                    v === '' || v === null || v === undefined ? null : Number(v),
                 })}
               />
             </div>

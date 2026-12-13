@@ -112,7 +112,7 @@ export function ClaimDetailPage(): ReactElement {
               <TriggerBadge trigger={claim.trigger} />
               <ClaimStatusBadge status={claim.status} />
             </div>
-            <p className="text-xs text-slate-500">Account Owner: {claim.ownerName}</p>
+            <p className="text-xs text-slate-600">Account Owner: {claim.ownerName}</p>
           </div>
         </div>
 
@@ -228,7 +228,7 @@ export function ClaimDetailPage(): ReactElement {
             </CardHeader>
             <CardContent>
               {(claim.documents?.length ?? 0) === 0 ? (
-                <p className="text-xs text-slate-500">No documents uploaded yet.</p>
+                <p className="text-xs text-slate-600">No documents uploaded yet.</p>
               ) : (
                 <ul className="divide-y divide-slate-100">
                   {(claim.documents ?? []).map((doc) => (
@@ -236,7 +236,7 @@ export function ClaimDetailPage(): ReactElement {
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <p className="text-sm font-medium text-slate-900">{doc.originalName}</p>
-                          <p className="text-xs text-slate-500">
+                          <p className="text-xs text-slate-600">
                             {doc.docType.replaceAll('_', ' ')} · {doc.sizeBytes} bytes
                           </p>
                         </div>

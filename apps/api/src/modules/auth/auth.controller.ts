@@ -15,7 +15,8 @@ import { getValidated } from '../../middleware/validate.js';
 import type { AuthService, RequestMeta } from './auth.service.js';
 
 export const REFRESH_COOKIE_NAME = '__Host-refresh';
-const REFRESH_COOKIE_PATH = '/api/v1/auth';
+// RFC 6265bis requires Path=/ for __Host- cookies; X-Requested-With + Origin guard /auth CSRF.
+const REFRESH_COOKIE_PATH = '/';
 
 function getRequestMeta(req: Request): RequestMeta {
   return {

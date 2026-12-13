@@ -44,7 +44,7 @@ export function VaultListPage(): ReactElement {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             My Digital Asset Vault
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-600">
             Your encrypted digital records, organized by category.
           </p>
         </div>
@@ -103,7 +103,7 @@ export function VaultListPage(): ReactElement {
 
         <div className="relative w-full sm:w-64">
           <Search
-            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-600"
             aria-hidden="true"
           />
           <Input
@@ -157,7 +157,7 @@ export function VaultListPage(): ReactElement {
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
-                <p className="font-mono text-xs text-slate-400 select-none">••••••••••••</p>
+                <p className="font-mono text-xs text-slate-600 select-none">••••••••••••</p>
                 <Button asChild variant="outline" size="sm" className="w-full text-indigo-700">
                   <Link to={`/vault/${asset.id}`}>Inspect &amp; Reveal (MFA)</Link>
                 </Button>

@@ -39,6 +39,7 @@ export function MfaSetupPage(): ReactElement {
   const [loadingSetup, setLoadingSetup] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<readonly string[] | null>(null);
+  const [enabledAccessToken, setEnabledAccessToken] = useState<string | null>(null);
   const [confirmedSaved, setConfirmedSaved] = useState(false);
 
   const form = useForm({
@@ -78,7 +79,7 @@ export function MfaSetupPage(): ReactElement {
         method: 'POST',
         body: values,
       });
-      await establishSession(res.accessToken);
+      setEnabledAccessToken(res.accessToken);
       setRecoveryCodes(res.recoveryCodes);
       toast.success('Two-factor authentication enabled and vault key provisioned.');
     } catch (err: unknown) {
@@ -136,7 +137,14 @@ export function MfaSetupPage(): ReactElement {
             type="button"
             className="w-full"
             disabled={!confirmedSaved}
-            onClick={() => void navigate('/dashboard', { replace: true })}
+            onClick={() => {
+              void (async () => {
+                if (enabledAccessToken) {
+                  await establishSession(enabledAccessToken);
+                }
+                void navigate('/dashboard', { replace: true });
+              })();
+            }}
           >
             Continue to Dashboard
           </Button>
@@ -184,6 +192,17 @@ export function MfaSetupPage(): ReactElement {
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                 Copy Manual URI
               </Button>
+              <details className="w-full text-center text-xs text-slate-600">
+                <summary className="cursor-pointer font-medium text-slate-600 hover:text-slate-900">
+                  Unable to scan? View manual setup URI
+                </summary>
+                <code
+                  data-testid="mfa-manual-uri"
+                  className="mt-2 block break-all rounded border border-slate-200 bg-white p-2 font-mono text-[11px] text-slate-700"
+                >
+                  {setupData.otpauthUri}
+                </code>
+              </details>
             </div>
 
             <form

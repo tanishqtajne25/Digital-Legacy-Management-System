@@ -20,6 +20,7 @@
     "typecheck": "npm run build --workspace=@legacy/shared && npm run typecheck --workspaces --if-present",
     "test": "vitest run --project unit --project web",
     "test:integration": "vitest run --project integration",
+    "test:e2e": "playwright test",
     "db:migrate": "npm run db:migrate --workspace=@legacy/api",
     "db:seed": "npm run db:seed --workspace=@legacy/api",
     "db:reset": "npm run db:reset --workspace=@legacy/api",
@@ -27,9 +28,11 @@
     "prepare": "husky"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
     "@types/node": "^24.0.0",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",
