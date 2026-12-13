@@ -57,6 +57,33 @@ export function renderNotificationEmail(input: {
         text: `${ownerName} has designated you (${relationship}) as a trusted contact on the Digital Legacy Platform.\nSign in with this verified email address to view your designations.\n`,
       };
     }
+    case 'CLAIM_SUBMITTED_OWNER': {
+      const trigger = typeof payload['trigger'] === 'string' ? payload['trigger'] : 'LEGACY';
+      const claimId = typeof payload['claimId'] === 'string' ? payload['claimId'] : '';
+      return {
+        to: recipientEmail,
+        subject: `Urgent: A ${trigger} claim was submitted on your account`,
+        text: `A ${trigger} claim (reference ${claimId}) has been submitted for verification against your account.\nIf this claim is unauthorized, sign in immediately or prepare to contest it.\n`,
+      };
+    }
+    case 'CLAIM_UPDATE_CLAIMANT': {
+      const status = typeof payload['status'] === 'string' ? payload['status'] : 'UPDATED';
+      const note = typeof payload['note'] === 'string' ? payload['note'] : '';
+      return {
+        to: recipientEmail,
+        subject: `Update on your legacy claim (${status})`,
+        text: `Your claim status has changed to ${status}.${note ? `\nReviewer note: ${note}` : ''}\nSign in to view details.\n`,
+      };
+    }
+    case 'WAITING_PERIOD_STARTED_OWNER': {
+      const endsAt =
+        typeof payload['waitingPeriodEndsAt'] === 'string' ? payload['waitingPeriodEndsAt'] : '';
+      return {
+        to: recipientEmail,
+        subject: 'Important: Claim approved — mandatory waiting period started',
+        text: `A claim against your account was approved by a verifier and entered the mandatory waiting period ending at ${endsAt}.\nSign in with MFA or use the contest action before that time to block release.\n`,
+      };
+    }
     default: {
       return {
         to: recipientEmail,

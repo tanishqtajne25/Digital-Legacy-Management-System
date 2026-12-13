@@ -8,7 +8,9 @@ export {
   encryptAesGcm,
 } from './aes-gcm.js';
 export {
+  decryptWithKek,
   decryptWithUserVaultKey,
+  encryptWithKek,
   encryptWithUserVaultKey,
   type EncryptedEnvelopeResult,
 } from './envelope.js';

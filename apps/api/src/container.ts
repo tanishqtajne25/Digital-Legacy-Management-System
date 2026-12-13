@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import { RateLimiterRedis, type RateLimiterAbstract } from 'rate-limiter-flexible';
@@ -14,6 +15,12 @@ import {
   type StorageService,
   StubMalwareScanner,
 } from './lib/storage/storage-service.js';
+import {
+  type DocumentVerifier,
+  OcrDocumentVerifier,
+  QrDocumentVerifier,
+  SignatureDocumentVerifier,
+} from './lib/verification/verifiers.js';
 import type { SessionStore } from './middleware/authenticate.js';
 import { AdminController } from './modules/admin/admin.controller.js';
 import { AdminRepository } from './modules/admin/admin.repository.js';
@@ -25,6 +32,9 @@ import { AuthController } from './modules/auth/auth.controller.js';
 import { AuthRepository } from './modules/auth/auth.repository.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { RedisSessionStore } from './modules/auth/session-store.js';
+import { ClaimsController } from './modules/claims/claims.controller.js';
+import { ClaimsRepository } from './modules/claims/claims.repository.js';
+import { type ClaimJobEnqueuer, ClaimsService } from './modules/claims/claims.service.js';
 import { ContactsController } from './modules/contacts/contacts.controller.js';
 import { ContactsRepository } from './modules/contacts/contacts.repository.js';
 import { ContactsService } from './modules/contacts/contacts.service.js';
@@ -50,6 +60,7 @@ export interface AppContainer {
   readonly loginAccountLimiter: RateLimiterAbstract;
   readonly revealRateLimiter: RateLimiterAbstract;
   readonly uploadRateLimiter: RateLimiterAbstract;
+  readonly claimSubmitLimiter: RateLimiterAbstract;
   readonly readiness: ReadinessChecker;
   readonly keyWrapper: KeyWrapper;
   readonly jwtService: JwtService;
@@ -57,6 +68,7 @@ export interface AppContainer {
   readonly mailSender: MailSender;
   readonly storageService: StorageService;
   readonly scanner: Scanner;
+  readonly documentVerifiers: readonly DocumentVerifier[];
   readonly sessionStore: SessionStore;
   readonly authController: AuthController;
   readonly mfaController: MfaController;
@@ -65,6 +77,7 @@ export interface AppContainer {
   readonly adminController: AdminController;
   readonly vaultController: VaultController;
   readonly contactsController: ContactsController;
+  readonly claimsController: ClaimsController;
   close(): Promise<void>;
 }
 
@@ -76,8 +89,12 @@ export function createContainer(
   overrides?: {
     readonly clock?: Clock | undefined;
     readonly mailSender?: MailSender | undefined;
+    readonly globalPoints?: number | undefined;
     readonly authIpPoints?: number | undefined;
     readonly loginAccountPoints?: number | undefined;
+    readonly rateLimitPrefix?: string | undefined;
+    readonly documentVerifiers?: readonly DocumentVerifier[] | undefined;
+    readonly jobEnqueuer?: ClaimJobEnqueuer | undefined;
   },
 ): AppContainer {
   const logger = createLogger({ level: config.LOG_LEVEL });
@@ -96,39 +113,48 @@ export function createContainer(
     enableReadyCheck: true,
   });
 
+  const rlPrefix = overrides?.rateLimitPrefix ?? 'rl';
+
   const globalRateLimiter = new RateLimiterRedis({
     storeClient: redis,
-    keyPrefix: 'rl:global',
-    points: 200,
+    keyPrefix: `${rlPrefix}:global`,
+    points: overrides?.globalPoints ?? 200,
     duration: 60,
   });
 
   const authIpLimiter = new RateLimiterRedis({
     storeClient: redis,
-    keyPrefix: 'rl:auth:ip',
+    keyPrefix: `${rlPrefix}:auth:ip`,
     points: overrides?.authIpPoints ?? 30,
     duration: 60,
   });
 
   const loginAccountLimiter = new RateLimiterRedis({
     storeClient: redis,
-    keyPrefix: 'rl:auth:acct',
+    keyPrefix: `${rlPrefix}:auth:acct`,
     points: overrides?.loginAccountPoints ?? 20,
     duration: 900,
   });
 
   const revealRateLimiter = new RateLimiterRedis({
     storeClient: redis,
-    keyPrefix: 'rl:vault:reveal',
+    keyPrefix: `${rlPrefix}:vault:reveal`,
     points: 30,
     duration: 60,
   });
 
   const uploadRateLimiter = new RateLimiterRedis({
     storeClient: redis,
-    keyPrefix: 'rl:vault:upload',
+    keyPrefix: `${rlPrefix}:vault:upload`,
     points: 20,
     duration: 60,
+  });
+
+  const claimSubmitLimiter = new RateLimiterRedis({
+    storeClient: redis,
+    keyPrefix: `${rlPrefix}:claims:submit`,
+    points: 20,
+    duration: 86_400,
   });
 
   const readiness: ReadinessChecker = {
@@ -232,6 +258,35 @@ export function createContainer(
   const contactsService = new ContactsService({ repo: contactsRepo, audit: auditLogger });
   const contactsController = new ContactsController(contactsService);
 
+  const documentVerifiers: readonly DocumentVerifier[] = overrides?.documentVerifiers ?? [
+    new OcrDocumentVerifier(),
+    new QrDocumentVerifier(),
+    new SignatureDocumentVerifier(),
+  ];
+
+  const jobQueue = overrides?.jobEnqueuer
+    ? null
+    : new Queue('legacy-jobs', { connection: { url: config.REDIS_URL } });
+
+  const jobEnqueuer: ClaimJobEnqueuer = overrides?.jobEnqueuer ?? {
+    async enqueueVerifyDocument(claimId: string): Promise<void> {
+      await jobQueue?.add('verify-document', { claimId });
+    },
+  };
+
+  const claimsRepo = new ClaimsRepository(prisma);
+  const claimsService = new ClaimsService({
+    repo: claimsRepo,
+    audit: auditLogger,
+    keyWrapper,
+    storage: storageService,
+    scanner,
+    jobEnqueuer,
+    clock,
+    kekCurrentVersion: config.KEK_CURRENT_VERSION,
+  });
+  const claimsController = new ClaimsController(claimsService);
+
   return {
     config,
     logger,
@@ -243,6 +298,7 @@ export function createContainer(
     loginAccountLimiter,
     revealRateLimiter,
     uploadRateLimiter,
+    claimSubmitLimiter,
     readiness,
     keyWrapper,
     jwtService,
@@ -250,6 +306,7 @@ export function createContainer(
     mailSender,
     storageService,
     scanner,
+    documentVerifiers,
     sessionStore,
     authController,
     mfaController,
@@ -258,7 +315,11 @@ export function createContainer(
     adminController,
     vaultController,
     contactsController,
+    claimsController,
     async close(): Promise<void> {
+      if (jobQueue) {
+        await jobQueue.close();
+      }
       await prisma.$disconnect();
       await redis.quit();
     },

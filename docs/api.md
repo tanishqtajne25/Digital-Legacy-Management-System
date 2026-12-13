@@ -77,3 +77,39 @@ Base URL: `/api/v1`
 | `POST`   | `/api/v1/assets/:id/grants` | Owner          | Same-owner grant creation (`INCAPACITY` requires `accessDays`).            |
 | `PATCH`  | `/api/v1/grants/:id`        | Owner          | Updates grant; blocked (`409`) if referenced by a release.                 |
 | `DELETE` | `/api/v1/grants/:id`        | Owner + StepUp | Deletes grant; blocked (`409`) if referenced by a release.                 |
+
+## Claims & Verification (Phase 7)
+
+| Method   | Path                                           | Access            | Notes                                                                                         |
+| -------- | ---------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------- |
+| `POST`   | `/api/v1/claims`                               | Claimant          | Creates `DRAFT` claim for caller's verified-email designation (`409` on duplicate open).      |
+| `GET`    | `/api/v1/claims`                               | Claimant          | Cursor-paginated claims filed by caller.                                                      |
+| `GET`    | `/api/v1/claims/:id`                           | Auth (Scoped)     | Claim details; claimant/verifier see docs & advisory signals; owner sees status without docs. |
+| `POST`   | `/api/v1/claims/:id/documents`                 | Claimant          | Multipart PDF/PNG/JPEG upload (`DRAFT`/`NEEDS_INFO`); malware scan, encrypted via KEK.        |
+| `DELETE` | `/api/v1/claims/:id/documents/:docId`          | Claimant          | Deletes claim document while claim is in `DRAFT` or `NEEDS_INFO`.                             |
+| `POST`   | `/api/v1/claims/:id/submit`                    | Claimant          | Transitions to `SUBMITTED`, enqueues `verify-document` worker job, notifies owner.            |
+| `POST`   | `/api/v1/claims/:id/withdraw`                  | Claimant          | Transitions open claim to `WITHDRAWN`.                                                        |
+| `GET`    | `/api/v1/verifier/claims`                      | Verifier (SoD)    | Queue prioritizing `UNDER_REVIEW`; excludes claims where caller is owner/claimant/admin.      |
+| `GET`    | `/api/v1/verifier/claims/:id`                  | Verifier (SoD)    | Full verification dossier with OCR/QR/signature signals & duplicate-document flags.           |
+| `GET`    | `/api/v1/verifier/claims/:id/documents/:docId` | Verifier (SoD)    | Decrypts and streams evidence document (`attachment`, `nosniff`, `no-store`); audited.        |
+| `POST`   | `/api/v1/verifier/claims/:id/approve`          | Verifier + StepUp | Approves into `WAITING_PERIOD`, snapshots `waitingPeriodDays`, notifies owner & claimant.     |
+| `POST`   | `/api/v1/verifier/claims/:id/reject`           | Verifier + StepUp | Rejects with required note; triggers escalation alert after >= 3 rejections.                  |
+| `POST`   | `/api/v1/verifier/claims/:id/request-info`     | Verifier          | Moves `UNDER_REVIEW` -> `NEEDS_INFO` and notifies claimant.                                   |
+
+## Claims & Verification (Phase 7)
+
+| Method   | Path                                           | Access            | Notes                                                                                         |
+| -------- | ---------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------- |
+| `POST`   | `/api/v1/claims`                               | Claimant          | Creates `DRAFT` claim for caller's verified-email designation (`409` on duplicate open).      |
+| `GET`    | `/api/v1/claims`                               | Claimant          | Cursor-paginated claims filed by caller.                                                      |
+| `GET`    | `/api/v1/claims/:id`                           | Auth (Scoped)     | Claim details; claimant/verifier see docs & advisory signals; owner sees status without docs. |
+| `POST`   | `/api/v1/claims/:id/documents`                 | Claimant          | Multipart PDF/PNG/JPEG upload (`DRAFT`/`NEEDS_INFO`); malware scan, encrypted via KEK.        |
+| `DELETE` | `/api/v1/claims/:id/documents/:docId`          | Claimant          | Deletes claim document while claim is in `DRAFT` or `NEEDS_INFO`.                             |
+| `POST`   | `/api/v1/claims/:id/submit`                    | Claimant          | Transitions to `SUBMITTED`, enqueues `verify-document` worker job, notifies owner.            |
+| `POST`   | `/api/v1/claims/:id/withdraw`                  | Claimant          | Transitions open claim to `WITHDRAWN`.                                                        |
+| `GET`    | `/api/v1/verifier/claims`                      | Verifier (SoD)    | Queue prioritizing `UNDER_REVIEW`; excludes claims where caller is owner/claimant/admin.      |
+| `GET`    | `/api/v1/verifier/claims/:id`                  | Verifier (SoD)    | Full verification dossier with OCR/QR/signature signals & duplicate-document flags.           |
+| `GET`    | `/api/v1/verifier/claims/:id/documents/:docId` | Verifier (SoD)    | Decrypts and streams evidence document (`attachment`, `nosniff`, `no-store`); audited.        |
+| `POST`   | `/api/v1/verifier/claims/:id/approve`          | Verifier + StepUp | Approves into `WAITING_PERIOD`, snapshots `waitingPeriodDays`, notifies owner & claimant.     |
+| `POST`   | `/api/v1/verifier/claims/:id/reject`           | Verifier + StepUp | Rejects with required note; triggers escalation alert after >= 3 rejections.                  |
+| `POST`   | `/api/v1/verifier/claims/:id/request-info`     | Verifier          | Moves `UNDER_REVIEW` -> `NEEDS_INFO` and notifies claimant.                                   |

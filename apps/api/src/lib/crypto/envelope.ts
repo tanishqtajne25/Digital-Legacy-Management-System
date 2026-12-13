@@ -84,3 +84,49 @@ export function decryptWithUserVaultKey(input: {
     }
   }
 }
+
+/**
+ * Encrypts plaintext with a fresh random DEK wrapped by KEK (for claim documents accessed by verifiers/workers).
+ */
+export function encryptWithKek(input: {
+  readonly keyWrapper: KeyWrapper;
+  readonly kekVersion?: number | undefined;
+  readonly ownerId: string;
+  readonly entityId: string;
+  readonly purpose: string;
+  readonly plaintext: Buffer;
+}): EncryptedEnvelopeResult {
+  const dek = randomBytes(AES_256_KEY_BYTES);
+  try {
+    const payloadAad = buildAad(input.purpose, input.ownerId, input.entityId);
+    const dekAad = buildAad(`${input.purpose}_dek`, input.ownerId, input.entityId);
+    const ciphertext = encryptAesGcm(dek, input.plaintext, payloadAad);
+    const wrapped = input.keyWrapper.wrap(dek, dekAad, input.kekVersion);
+    return {
+      ciphertext,
+      wrappedDek: wrapped.wrappedKey,
+      cryptoVersion: wrapped.kekVersion,
+    };
+  } finally {
+    dek.fill(0);
+  }
+}
+
+export function decryptWithKek(input: {
+  readonly keyWrapper: KeyWrapper;
+  readonly kekVersion: number;
+  readonly wrappedDek: Buffer;
+  readonly ciphertext: Buffer;
+  readonly ownerId: string;
+  readonly entityId: string;
+  readonly purpose: string;
+}): Buffer {
+  const dekAad = buildAad(`${input.purpose}_dek`, input.ownerId, input.entityId);
+  const dek = input.keyWrapper.unwrap(input.wrappedDek, dekAad, input.kekVersion);
+  try {
+    const payloadAad = buildAad(input.purpose, input.ownerId, input.entityId);
+    return decryptAesGcm(dek, input.ciphertext, payloadAad);
+  } finally {
+    dek.fill(0);
+  }
+}

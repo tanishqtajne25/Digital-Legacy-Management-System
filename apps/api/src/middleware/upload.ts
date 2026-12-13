@@ -12,6 +12,12 @@ export const ASSET_ALLOWED_MIME_TYPES = new Set<string>([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ]);
 
+export const CLAIM_ALLOWED_MIME_TYPES = new Set<string>([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+]);
+
 /**
  * Creates a memory-buffered single-file upload middleware with hard size cap (SEC-FILE-02).
  */

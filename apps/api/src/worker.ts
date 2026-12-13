@@ -2,16 +2,18 @@ import { Queue, Worker } from 'bullmq';
 import { loadConfig } from './config/env.js';
 import { createContainer } from './container.js';
 import { processPendingNotifications } from './jobs/send-notifications.job.js';
+import { processVerifyDocumentJob } from './jobs/verify-document.job.js';
 
-const QUEUE_NAME = 'legacy-jobs';
+export const LEGACY_QUEUE_NAME = 'legacy-jobs';
 const SEND_NOTIFICATIONS_JOB = 'send-notifications';
+export const VERIFY_DOCUMENT_JOB = 'verify-document';
 
 async function startWorker(): Promise<void> {
   const config = loadConfig();
   const container = createContainer(config);
 
   const connection = { url: config.REDIS_URL };
-  const queue = new Queue(QUEUE_NAME, { connection });
+  const queue = new Queue(LEGACY_QUEUE_NAME, { connection });
 
   await queue.upsertJobScheduler(
     SEND_NOTIFICATIONS_JOB,
@@ -20,7 +22,7 @@ async function startWorker(): Promise<void> {
   );
 
   const worker = new Worker(
-    QUEUE_NAME,
+    LEGACY_QUEUE_NAME,
     async (job) => {
       if (job.name === SEND_NOTIFICATIONS_JOB) {
         const sent = await processPendingNotifications({
@@ -32,6 +34,23 @@ async function startWorker(): Promise<void> {
         });
         if (sent > 0) {
           container.logger.info({ sent }, 'Processed notification outbox batch');
+        }
+        return;
+      }
+
+      if (job.name === VERIFY_DOCUMENT_JOB) {
+        const payload = job.data as { claimId?: unknown } | undefined;
+        if (typeof payload?.claimId === 'string') {
+          await processVerifyDocumentJob({
+            claimId: payload.claimId,
+            prisma: container.prisma,
+            storage: container.storageService,
+            keyWrapper: container.keyWrapper,
+            verifiers: container.documentVerifiers,
+            audit: container.auditLogger,
+            clock: container.clock,
+            logger: container.logger,
+          });
         }
       }
     },
@@ -59,7 +78,11 @@ async function startWorker(): Promise<void> {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
 
-startWorker().catch((err: unknown) => {
-  console.error('Worker startup failed:', err);
-  process.exit(1);
-});
+const isEntrypoint =
+  process.argv[1]?.endsWith('worker.ts') || process.argv[1]?.endsWith('worker.js');
+if (isEntrypoint) {
+  startWorker().catch((err: unknown) => {
+    console.error('Worker startup failed:', err);
+    process.exit(1);
+  });
+}

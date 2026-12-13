@@ -20,6 +20,8 @@ import type { AuditController } from './modules/audit/audit.controller.js';
 import { createAdminAuditRouter, createMyAuditRouter } from './modules/audit/audit.routes.js';
 import type { AuthController } from './modules/auth/auth.controller.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
+import type { ClaimsController } from './modules/claims/claims.controller.js';
+import { createClaimsRouter, createVerifierRouter } from './modules/claims/claims.routes.js';
 import type { ContactsController } from './modules/contacts/contacts.controller.js';
 import {
   createAssetGrantsSubRouter,
@@ -44,6 +46,7 @@ export interface AuthWiring {
   readonly loginAccountLimiter: RateLimiterAbstract;
   readonly revealRateLimiter?: RateLimiterAbstract | undefined;
   readonly uploadRateLimiter?: RateLimiterAbstract | undefined;
+  readonly claimSubmitLimiter?: RateLimiterAbstract | undefined;
   readonly authController: AuthController;
   readonly mfaController: MfaController;
   readonly usersController?: UsersController | undefined;
@@ -51,6 +54,7 @@ export interface AuthWiring {
   readonly adminController?: AdminController | undefined;
   readonly vaultController?: VaultController | undefined;
   readonly contactsController?: ContactsController | undefined;
+  readonly claimsController?: ClaimsController | undefined;
 }
 
 export interface AppDependencies {
@@ -105,6 +109,7 @@ export function createApp(deps: AppDependencies): Express {
       loginAccountLimiter,
       revealRateLimiter,
       uploadRateLimiter,
+      claimSubmitLimiter,
       authController,
       mfaController,
       usersController,
@@ -112,6 +117,7 @@ export function createApp(deps: AppDependencies): Express {
       adminController,
       vaultController,
       contactsController,
+      claimsController,
     } = deps.authWiring;
 
     const authenticateFull = createAuthenticateMiddleware({ jwtService, sessionStore, clock });
@@ -195,6 +201,22 @@ export function createApp(deps: AppDependencies): Express {
       apiV1.use(
         '/grants',
         createGrantsRouter({ controller: contactsController, authenticateFull, requireStepUp }),
+      );
+    }
+    if (claimsController) {
+      apiV1.use(
+        '/claims',
+        createClaimsRouter({
+          controller: claimsController,
+          authenticateFull,
+          claimSubmitLimiter: claimSubmitLimiter ?? authIpLimiter,
+          uploadRateLimiter: uploadRateLimiter ?? authIpLimiter,
+          maxUploadMb: deps.config.MAX_UPLOAD_MB,
+        }),
+      );
+      apiV1.use(
+        '/verifier',
+        createVerifierRouter({ controller: claimsController, authenticateFull, requireStepUp }),
       );
     }
   }

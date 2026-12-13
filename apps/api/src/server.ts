@@ -18,6 +18,7 @@ function startServer(): void {
       loginAccountLimiter: container.loginAccountLimiter,
       revealRateLimiter: container.revealRateLimiter,
       uploadRateLimiter: container.uploadRateLimiter,
+      claimSubmitLimiter: container.claimSubmitLimiter,
       authController: container.authController,
       mfaController: container.mfaController,
       usersController: container.usersController,
@@ -25,6 +26,7 @@ function startServer(): void {
       adminController: container.adminController,
       vaultController: container.vaultController,
       contactsController: container.contactsController,
+      claimsController: container.claimsController,
     },
   });
 

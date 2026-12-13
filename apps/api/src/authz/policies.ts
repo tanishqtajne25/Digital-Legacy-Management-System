@@ -25,6 +25,29 @@ export function isVerifiedEmailMatch(
   return emailVerifiedAt !== null && userEmail.toLowerCase() === contactEmail.toLowerCase();
 }
 
+/**
+ * Enforces separation of duties on claims (SEC-AUTHZ-04):
+ * verifier must hold VERIFIER, must NOT hold ADMIN, and must not be the claim's owner or claimant.
+ */
+export function canActAsClaimVerifier(input: {
+  readonly verifierUserId: string;
+  readonly verifierEmail: string;
+  readonly verifierRoles: readonly string[];
+  readonly claimOwnerId: string;
+  readonly contactEmail: string;
+}): boolean {
+  if (!input.verifierRoles.includes('VERIFIER') || input.verifierRoles.includes('ADMIN')) {
+    return false;
+  }
+  if (input.verifierUserId === input.claimOwnerId) {
+    return false;
+  }
+  if (input.verifierEmail.toLowerCase() === input.contactEmail.toLowerCase()) {
+    return false;
+  }
+  return true;
+}
+
 export function canChangeUserStatus(actorUserId: string, targetUserId: string): boolean {
   return actorUserId !== targetUserId;
 }
