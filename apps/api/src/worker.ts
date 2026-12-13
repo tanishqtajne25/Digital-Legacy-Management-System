@@ -1,6 +1,7 @@
 import { Queue, Worker } from 'bullmq';
 import { loadConfig } from './config/env.js';
 import { createContainer } from './container.js';
+import { processCleanupExpiredRecords, processVerifyAuditChain } from './jobs/maintenance.job.js';
 import { processPendingNotifications } from './jobs/send-notifications.job.js';
 import {
   processExpireReleases,
@@ -13,6 +14,8 @@ const SEND_NOTIFICATIONS_JOB = 'send-notifications';
 export const VERIFY_DOCUMENT_JOB = 'verify-document';
 const WAITING_PERIOD_JOB = 'waiting-period';
 const EXPIRE_RELEASES_JOB = 'expire-releases';
+const VERIFY_AUDIT_CHAIN_JOB = 'verify-audit-chain';
+const CLEANUP_JOB = 'cleanup';
 
 async function startWorker(): Promise<void> {
   const config = loadConfig();
@@ -36,6 +39,12 @@ async function startWorker(): Promise<void> {
     { every: 300_000 },
     { name: EXPIRE_RELEASES_JOB },
   );
+  await queue.upsertJobScheduler(
+    VERIFY_AUDIT_CHAIN_JOB,
+    { every: 86_400_000 },
+    { name: VERIFY_AUDIT_CHAIN_JOB },
+  );
+  await queue.upsertJobScheduler(CLEANUP_JOB, { every: 86_400_000 }, { name: CLEANUP_JOB });
 
   const worker = new Worker(
     LEGACY_QUEUE_NAME,
@@ -79,6 +88,29 @@ async function startWorker(): Promise<void> {
         if (expired > 0) {
           container.logger.info({ expired }, 'Processed expired incapacity releases');
         }
+        return;
+      }
+
+      if (job.name === VERIFY_AUDIT_CHAIN_JOB) {
+        const res = await processVerifyAuditChain({
+          prisma: container.prisma,
+          clock: container.clock,
+          logger: container.logger,
+        });
+        container.logger.info(
+          { valid: res.valid, checkedCount: res.checkedCount },
+          'Daily audit chain verification finished',
+        );
+        return;
+      }
+
+      if (job.name === CLEANUP_JOB) {
+        const summary = await processCleanupExpiredRecords({
+          prisma: container.prisma,
+          clock: container.clock,
+          logger: container.logger,
+        });
+        container.logger.info(summary, 'Daily expired tokens/sessions cleanup finished');
         return;
       }
 

@@ -1,6 +1,6 @@
-# Platform Architecture (Phases 0–8)
+# Platform Architecture (Phases 0–9)
 
-This document explains **what** was built across Phases 0–8 of the Secure Digital Legacy Management Platform, **why** key architectural and security decisions were made, and **how** the pieces fit together.
+This document explains **what** was built across Phases 0–9 of the Secure Digital Legacy Management Platform, **why** key architectural and security decisions were made, and **how** the pieces fit together.
 
 ---
 
@@ -159,6 +159,11 @@ sequenceDiagram
   - **Auto-contest & auto-revoke on owner full-MFA login:** Completing `POST /auth/login/mfa` invokes `handleOwnerMfaPresence` inside the login transaction so a living owner signing in immediately freezes `WAITING_PERIOD` claims to `CONTESTED` (alerting admins) and revokes active `INCAPACITY` releases (`REVOKED`), alongside explicit `+StepUp` `POST /claims/:id/contest` and `/revoke` endpoints.
   - **Self-contained evidence PDF (`pdfkit`):** Release, expiry, contest, and revocation events persist an `EvidencePackage` PDF (claim summary, document SHA-256 hashes, verification trail, release windows, and hash-chained audit excerpt) with SHA-256 verification on download (`GET /claims/:id/evidence`).
 
+### Phase 9: Backend Hardening, Daily Maintenance Jobs & Evaluation
+
+- **What we did:** Added `verify-audit-chain` and `cleanup` BullMQ daily jobs ([maintenance.job.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/jobs/maintenance.job.ts)), a comprehensive security hardening regression suite ([sec.hardening.int.test.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/sec.hardening.int.test.ts)), benchmark harness ([benchmark.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/scripts/benchmark.ts)), upgraded `sharp@^0.35.6`, added ADR `0003` ([0003-claims-verification-and-contest.md](file:///C:/Users/HP/Desktop/Btech%20Project/docs/adr/0003-claims-verification-and-contest.md)), finalised [threat-model.md](file:///C:/Users/HP/Desktop/Btech%20Project/docs/threat-model.md), and published benchmark + coverage results in [evaluation.md](file:///C:/Users/HP/Desktop/Btech%20Project/docs/evaluation.md).
+- **Why & How:** Reused `AuditService.verifyChain()` for automated daily tamper detection (`SECURITY_ALERT` to admins), automated expired token/session pruning without touching `audit_log`, verified IDOR/JWT algorithm confusion/injection/upload abuse controls, and established reproducible latency and coverage baselines (`domain` 100%, `services` 81.26%) before starting the React frontend.
+
 ---
 
 ## 5. Developer Playbook (What Every Developer Must Know)
@@ -304,4 +309,4 @@ npm run test:integration
 ## 6. Honest Scope & What Comes Next
 
 - **Current intentional v1 trade-offs:** Server-assisted envelope encryption (`KEK` in server environment), local filesystem storage behind `StorageService`, and an EICAR-capable stub behind `Scanner` are abstracted behind clean interfaces so KMS/S3/ClamAV adapters can replace them without changing domain logic.
-- **Not yet built:** Backend security hardening, benchmarks & regression sweep (**Phase 9**), and the React frontend (**Phases 10–12**).
+- **Not yet built:** The React frontend (`apps/web`, **Phases 10–11**), Playwright E2E, production reverse-proxy/TLS Dockerfiles, OWASP ZAP baseline + Trivy scan, and backup restore drill (**Phase 12**).

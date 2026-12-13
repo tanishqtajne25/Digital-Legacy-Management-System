@@ -2,6 +2,18 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'json-summary'],
+      include: ['apps/api/src/**/*.ts'],
+      exclude: [
+        'apps/api/src/**/*.test.ts',
+        'apps/api/src/**/*.int.test.ts',
+        'apps/api/src/index.ts',
+        'apps/api/src/server.ts',
+        'apps/api/src/worker.ts',
+      ],
+    },
     projects: [
       {
         test: {
