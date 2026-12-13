@@ -26,6 +26,7 @@ playwright-report/
 storage/
 *.log
 logs/
+*.traineddata
 
 # OS & editor
 .DS_Store
