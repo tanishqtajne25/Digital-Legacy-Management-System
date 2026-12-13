@@ -153,7 +153,147 @@ sequenceDiagram
 
 ---
 
-## 5. Honest Scope & What Comes Next
+## 5. Developer Playbook (What Every Developer Must Know)
+
+### 5.1 Local Backing Services (`docker-compose.yml`)
+
+| Service   | Purpose                        | Host Port(s)    | Persistence / Notes                                                |
+| --------- | ------------------------------ | --------------- | ------------------------------------------------------------------ |
+| `db`      | Development PostgreSQL 16      | `5434` (`5432`) | Named volume `pg_data`; mapped to `5434` to avoid host conflicts.  |
+| `db-test` | Integration-test PostgreSQL 16 | `5433` (`5432`) | Ephemeral `tmpfs`; re-run migrate + seed after container restarts. |
+| `redis`   | Rate limits, sessions, BullMQ  | `6379`          | Shared by dev server, worker, and integration tests.               |
+| `mailpit` | Local SMTP sink + webmail UI   | `1025` / `8025` | Inspect outgoing verification/notification emails at `:8025`.      |
+
+### 5.2 Environment Variables & Least-Privilege Roles (`apps/api/src/config/env.ts`)
+
+Startup fails fast (`parseEnv`) if any variable is missing or malformed:
+
+- `DATABASE_URL` (`app_runtime`): DML-only Postgres role used by the running API and worker. Cannot run DDL or `UPDATE`/`DELETE` on `audit_log`.
+- `MIGRATION_DATABASE_URL` (`app_migrator`): Used only by `apps/api/scripts/prisma-migrator.ts` (`db:migrate`, `db:reset`).
+- `KEK_CURRENT_VERSION` & `KEK_V1`: Base64-encoded 32-byte (256-bit) Key Encryption Key stored only in environment/secrets manager.
+- `JWT_PRIVATE_KEY_PEM` / `JWT_PUBLIC_KEY_PEM`: Ed25519 PKCS8/SPKI PEM pair; `ACCESS_TOKEN_TTL_SEC` bounded `60..600` (`600` = 10 min).
+- `STORAGE_DIR` & `MAX_UPLOAD_MB` (`1..100`): Encrypted blob directory (`LocalStorageService`) and upload size ceiling.
+- `TRUST_PROXY`: Boolean string (`'true' | 'false'`); `WEB_ORIGIN`: Exact allowed origin for CORS/CSRF checks.
+
+### 5.3 Database Schema Overview (18 Tables)
+
+- **Identity & Auth:** `roles`, `users`, `user_roles`, `user_mfa`, `mfa_recovery_codes`, `sessions`, `refresh_tokens`, `one_time_tokens`
+- **Vault:** `user_keys` (wrapped VK), `asset_categories`, `assets`, `asset_secrets`, `asset_files`
+- **Contacts & Grants:** `contacts`, `asset_grants`
+- **Claims & Verification:** `claims`, `claim_documents`, `trusted_issuers`, `document_verifications`
+- **System / Phase 8 Ready:** `notifications` (transactional outbox), `audit_log` (append-only hash chain), `releases` & `evidence_packages` (schema ready for Phase 8)
+
+Dev seed ([seed.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/prisma/seed.ts)) populates roles (`USER`, `VERIFIER`, `ADMIN`), 10 `asset_categories`, and synthetic non-production accounts (`admin@legacy.example`, `verifier@legacy.example`, `owner@legacy.example`). It refuses to run if `NODE_ENV === 'production'`.
+
+### 5.4 Daily Commands & Workflow Rules
+
+```powershell
+# Start infrastructure
+docker compose up -d
+
+# Run API and BullMQ background worker
+npm run dev --workspace=@legacy/api
+npm run worker --workspace=@legacy/api
+
+# Migrate and seed DB (set DATABASE_URL / MIGRATION_DATABASE_URL as needed)
+npm run db:migrate --workspace=@legacy/api
+npm run db:seed --workspace=@legacy/api
+
+# Full verification (ESLint + shared build + typecheck + unit tests)
+npm run verify
+
+# Integration tests (requires Postgres on 5433/5434 and Redis on 6379)
+npm run test:integration
+```
+
+> **Windows PowerShell note:** If PowerShell execution policy blocks `npm.ps1`, use `npm.cmd` and `npx.cmd`.
+
+### 5.5 Code & Security Conventions (Common Pitfalls to Avoid)
+
+- **Rebuild `@legacy/shared` after schema edits:** Running `npm run typecheck` (or `npm run build --workspace=@legacy/shared`) refreshes generated `.d.ts` declarations consumed by `apps/api`.
+- **ESM `.js` extensions & `strict` TS:** Imports across TypeScript files must use `.js` suffixes (`NodeNext`). Under `exactOptionalPropertyTypes: true` and `noUncheckedIndexedAccess: true`, omit optional properties with `...(val !== undefined ? { val } : {})` rather than passing `undefined` to Prisma.
+- **ESLint security rules:** `no-explicit-any`, `explicit-module-boundary-types` on non-test exports, zero `$queryRawUnsafe`/`$executeRawUnsafe`, and `security/detect-object-injection` (use `Map`, `.at()`, or `switch` instead of dynamic `obj[key]` indexing). Use `tx.$executeRaw` (not `$queryRaw`) for `pg_advisory_xact_lock`.
+- **Adding a new API route checklist:**
+  1. Add `.strict()` Zod schema(s) in `packages/shared/src/` (no circular imports from `index.ts`).
+  2. Call `declareAccess(...)` or `requireRole(...)` on the route (`sec.authz.int.test.ts` fails if any route omits it).
+  3. If accepting multipart uploads on a new path, update `requireJsonContentType` allow-list in [require-json.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/middleware/require-json.ts).
+  4. Register the endpoint in [openapi.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/openapi/openapi.ts), [docs/api.md](file:///C:/Users/HP/Desktop/Btech%20Project/docs/api.md), and the `sec.authz.int.test.ts` authorisation matrix.
+- **Audit & FK invariants in tests:** `app_runtime` cannot `DELETE` from `audit_log`, and `claims` / `releases` restrict deleting contacts or grants (`ON DELETE RESTRICT`). Clean up test rows in FK order (`documentVerification` -> `claimDocument` -> `claim` -> `contact`/`user`) and avoid calling `auditLog.deleteMany`. Isolate high-volume rate-limit tests via `rateLimitPrefix` in `createContainer`.
+- **Git hooks:** Husky runs `lint-staged` (`eslint --fix`, `prettier --write`) and `commitlint` (`@commitlint/config-conventional`, commit body line length <= 100 chars).
+
+---
+
+## 6. Honest Scope & What Comes Next
+
+### 5.1 Local Backing Services (`docker-compose.yml`)
+
+| Service   | Purpose                        | Host Port(s)    | Persistence / Notes                                                |
+| --------- | ------------------------------ | --------------- | ------------------------------------------------------------------ |
+| `db`      | Development PostgreSQL 16      | `5434` (`5432`) | Named volume `pg_data`; mapped to `5434` to avoid host conflicts.  |
+| `db-test` | Integration-test PostgreSQL 16 | `5433` (`5432`) | Ephemeral `tmpfs`; re-run migrate + seed after container restarts. |
+| `redis`   | Rate limits, sessions, BullMQ  | `6379`          | Shared by dev server, worker, and integration tests.               |
+| `mailpit` | Local SMTP sink + webmail UI   | `1025` / `8025` | Inspect outgoing verification/notification emails at `:8025`.      |
+
+### 5.2 Environment Variables & Least-Privilege Roles (`apps/api/src/config/env.ts`)
+
+Startup fails fast (`parseEnv`) if any variable is missing or malformed:
+
+- `DATABASE_URL` (`app_runtime`): DML-only Postgres role used by the running API and worker. Cannot run DDL or `UPDATE`/`DELETE` on `audit_log`.
+- `MIGRATION_DATABASE_URL` (`app_migrator`): Used only by `apps/api/scripts/prisma-migrator.ts` (`db:migrate`, `db:reset`).
+- `KEK_CURRENT_VERSION` & `KEK_V1`: Base64-encoded 32-byte (256-bit) Key Encryption Key stored only in environment/secrets manager.
+- `JWT_PRIVATE_KEY_PEM` / `JWT_PUBLIC_KEY_PEM`: Ed25519 PKCS8/SPKI PEM pair; `ACCESS_TOKEN_TTL_SEC` bounded `60..600` (`600` = 10 min).
+- `STORAGE_DIR` & `MAX_UPLOAD_MB` (`1..100`): Encrypted blob directory (`LocalStorageService`) and upload size ceiling.
+- `TRUST_PROXY`: Boolean string (`'true' | 'false'`); `WEB_ORIGIN`: Exact allowed origin for CORS/CSRF checks.
+
+### 5.3 Database Schema Overview (18 Tables)
+
+- **Identity & Auth:** `roles`, `users`, `user_roles`, `user_mfa`, `mfa_recovery_codes`, `sessions`, `refresh_tokens`, `one_time_tokens`
+- **Vault:** `user_keys` (wrapped VK), `asset_categories`, `assets`, `asset_secrets`, `asset_files`
+- **Contacts & Grants:** `contacts`, `asset_grants`
+- **Claims & Verification:** `claims`, `claim_documents`, `trusted_issuers`, `document_verifications`
+- **System / Phase 8 Ready:** `notifications` (transactional outbox), `audit_log` (append-only hash chain), `releases` & `evidence_packages` (schema ready for Phase 8)
+
+Dev seed ([seed.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/prisma/seed.ts)) populates roles (`USER`, `VERIFIER`, `ADMIN`), 10 `asset_categories`, and synthetic non-production accounts (`admin@legacy.example`, `verifier@legacy.example`, `owner@legacy.example`). It refuses to run if `NODE_ENV === 'production'`.
+
+### 5.4 Daily Commands & Workflow Rules
+
+```powershell
+# Start infrastructure
+docker compose up -d
+
+# Run API and BullMQ background worker
+npm run dev --workspace=@legacy/api
+npm run worker --workspace=@legacy/api
+
+# Migrate and seed DB (set DATABASE_URL / MIGRATION_DATABASE_URL as needed)
+npm run db:migrate --workspace=@legacy/api
+npm run db:seed --workspace=@legacy/api
+
+# Full verification (ESLint + shared build + typecheck + unit tests)
+npm run verify
+
+# Integration tests (requires Postgres on 5433/5434 and Redis on 6379)
+npm run test:integration
+```
+
+> **Windows PowerShell note:** If PowerShell execution policy blocks `npm.ps1`, use `npm.cmd` and `npx.cmd`.
+
+### 5.5 Code & Security Conventions (Common Pitfalls to Avoid)
+
+- **Rebuild `@legacy/shared` after schema edits:** Running `npm run typecheck` (or `npm run build --workspace=@legacy/shared`) refreshes generated `.d.ts` declarations consumed by `apps/api`.
+- **ESM `.js` extensions & `strict` TS:** Imports across TypeScript files must use `.js` suffixes (`NodeNext`). Under `exactOptionalPropertyTypes: true` and `noUncheckedIndexedAccess: true`, omit optional properties with `...(val !== undefined ? { val } : {})` rather than passing `undefined` to Prisma.
+- **ESLint security rules:** `no-explicit-any`, `explicit-module-boundary-types` on non-test exports, zero `$queryRawUnsafe`/`$executeRawUnsafe`, and `security/detect-object-injection` (use `Map`, `.at()`, or `switch` instead of dynamic `obj[key]` indexing). Use `tx.$executeRaw` (not `$queryRaw`) for `pg_advisory_xact_lock`.
+- **Adding a new API route checklist:**
+  1. Add `.strict()` Zod schema(s) in `packages/shared/src/` (no circular imports from `index.ts`).
+  2. Call `declareAccess(...)` or `requireRole(...)` on the route (`sec.authz.int.test.ts` fails if any route omits it).
+  3. If accepting multipart uploads on a new path, update `requireJsonContentType` allow-list in [require-json.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/middleware/require-json.ts).
+  4. Register the endpoint in [openapi.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/openapi/openapi.ts), [docs/api.md](file:///C:/Users/HP/Desktop/Btech%20Project/docs/api.md), and the `sec.authz.int.test.ts` authorisation matrix.
+- **Audit & FK invariants in tests:** `app_runtime` cannot `DELETE` from `audit_log`, and `claims` / `releases` restrict deleting contacts or grants (`ON DELETE RESTRICT`). Clean up test rows in FK order (`documentVerification` -> `claimDocument` -> `claim` -> `contact`/`user`) and avoid calling `auditLog.deleteMany`. Isolate high-volume rate-limit tests via `rateLimitPrefix` in `createContainer`.
+- **Git hooks:** Husky runs `lint-staged` (`eslint --fix`, `prettier --write`) and `commitlint` (`@commitlint/config-conventional`, commit body line length <= 100 chars).
+
+---
+
+## 6. Honest Scope & What Comes Next
 
 - **Current intentional v1 trade-offs:** Server-assisted envelope encryption (`KEK` in server environment), local filesystem storage behind `StorageService`, and an EICAR-capable stub behind `Scanner` are abstracted behind clean interfaces so KMS/S3/ClamAV adapters can replace them without changing domain logic.
 - **Not yet built:** Waiting-period expiry / owner contest / asset release & `EvidencePackage` generation (**Phase 8**), backend security hardening/evaluation (**Phase 9**), and the React frontend (**Phases 10–12**).
