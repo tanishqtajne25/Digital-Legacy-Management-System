@@ -8,8 +8,8 @@ import type {
   VerificationMethod,
   VerificationResult,
 } from '@prisma/client';
-import { generateAndSaveEvidencePackage } from '../../jobs/release-lifecycle.job.js';
 import type { StorageService } from '../../lib/storage/storage-service.js';
+import { persistClaimEvidencePackage } from './claim-transitions.js';
 
 export interface ClaimListItemDto {
   readonly id: string;
@@ -57,6 +57,36 @@ export interface ClaimContextRecord {
   readonly decidedAt: Date | null;
   readonly decisionNote: string | null;
   readonly createdAt: Date;
+}
+
+const CLAIM_LIST_SELECT = {
+  id: true,
+  contactId: true,
+  trigger: true,
+  status: true,
+  submittedAt: true,
+  waitingPeriodEndsAt: true,
+  decidedAt: true,
+  decisionNote: true,
+  createdAt: true,
+  contact: { select: { owner: { select: { fullName: true } } } },
+} as const;
+
+type ClaimListRow = Prisma.ClaimGetPayload<{ select: typeof CLAIM_LIST_SELECT }>;
+
+function toClaimListItemDto(row: ClaimListRow): ClaimListItemDto {
+  return {
+    id: row.id,
+    contactId: row.contactId,
+    trigger: row.trigger,
+    status: row.status,
+    ownerName: row.contact.owner.fullName,
+    submittedAt: row.submittedAt ? row.submittedAt.toISOString() : null,
+    waitingPeriodEndsAt: row.waitingPeriodEndsAt ? row.waitingPeriodEndsAt.toISOString() : null,
+    decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
+    decisionNote: row.decisionNote,
+    createdAt: row.createdAt.toISOString(),
+  };
 }
 
 export class ClaimsRepository {
@@ -178,35 +208,13 @@ export class ClaimsRepository {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: {
-        id: true,
-        contactId: true,
-        trigger: true,
-        status: true,
-        submittedAt: true,
-        waitingPeriodEndsAt: true,
-        decidedAt: true,
-        decisionNote: true,
-        createdAt: true,
-        contact: { select: { owner: { select: { fullName: true } } } },
-      },
+      select: CLAIM_LIST_SELECT,
     });
 
     const hasMore = rows.length > limit;
     const slice = hasMore ? rows.slice(0, limit) : rows;
     return {
-      items: slice.map((c) => ({
-        id: c.id,
-        contactId: c.contactId,
-        trigger: c.trigger,
-        status: c.status,
-        ownerName: c.contact.owner.fullName,
-        submittedAt: c.submittedAt ? c.submittedAt.toISOString() : null,
-        waitingPeriodEndsAt: c.waitingPeriodEndsAt ? c.waitingPeriodEndsAt.toISOString() : null,
-        decidedAt: c.decidedAt ? c.decidedAt.toISOString() : null,
-        decisionNote: c.decisionNote,
-        createdAt: c.createdAt.toISOString(),
-      })),
+      items: slice.map(toClaimListItemDto),
       nextCursor: hasMore ? slice.at(-1)?.id : undefined,
     };
   }
@@ -234,18 +242,7 @@ export class ClaimsRepository {
       orderBy: [{ status: 'asc' }, { submittedAt: 'asc' }, { id: 'asc' }],
       take: filter.limit + 1,
       ...(filter.cursor ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
-      select: {
-        id: true,
-        contactId: true,
-        trigger: true,
-        status: true,
-        submittedAt: true,
-        waitingPeriodEndsAt: true,
-        decidedAt: true,
-        decisionNote: true,
-        createdAt: true,
-        contact: { select: { owner: { select: { fullName: true } } } },
-      },
+      select: CLAIM_LIST_SELECT,
     });
 
     // Ensure UNDER_REVIEW always comes first when no explicit status filter is passed
@@ -261,18 +258,7 @@ export class ClaimsRepository {
     const slice = hasMore ? sorted.slice(0, filter.limit) : sorted;
 
     return {
-      items: slice.map((c) => ({
-        id: c.id,
-        contactId: c.contactId,
-        trigger: c.trigger,
-        status: c.status,
-        ownerName: c.contact.owner.fullName,
-        submittedAt: c.submittedAt ? c.submittedAt.toISOString() : null,
-        waitingPeriodEndsAt: c.waitingPeriodEndsAt ? c.waitingPeriodEndsAt.toISOString() : null,
-        decidedAt: c.decidedAt ? c.decidedAt.toISOString() : null,
-        decisionNote: c.decisionNote,
-        createdAt: c.createdAt.toISOString(),
-      })),
+      items: slice.map(toClaimListItemDto),
       nextCursor: hasMore ? slice.at(-1)?.id : undefined,
     };
   }
@@ -515,40 +501,13 @@ export class ClaimsRepository {
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: {
-        id: true,
-        contactId: true,
-        trigger: true,
-        status: true,
-        submittedAt: true,
-        waitingPeriodEndsAt: true,
-        decidedAt: true,
-        decisionNote: true,
-        createdAt: true,
-        contact: {
-          select: {
-            fullName: true,
-            owner: { select: { fullName: true } },
-          },
-        },
-      },
+      select: CLAIM_LIST_SELECT,
     });
 
     const hasMore = rows.length > limit;
     const slice = hasMore ? rows.slice(0, limit) : rows;
     return {
-      items: slice.map((c) => ({
-        id: c.id,
-        contactId: c.contactId,
-        trigger: c.trigger,
-        status: c.status,
-        ownerName: c.contact.owner.fullName,
-        submittedAt: c.submittedAt ? c.submittedAt.toISOString() : null,
-        waitingPeriodEndsAt: c.waitingPeriodEndsAt ? c.waitingPeriodEndsAt.toISOString() : null,
-        decidedAt: c.decidedAt ? c.decidedAt.toISOString() : null,
-        decisionNote: c.decisionNote,
-        createdAt: c.createdAt.toISOString(),
-      })),
+      items: slice.map(toClaimListItemDto),
       nextCursor: hasMore ? slice.at(-1)?.id : undefined,
     };
   }
@@ -562,18 +521,6 @@ export class ClaimsRepository {
       select: { email: true },
     });
     return rows.map((r) => r.email);
-  }
-
-  public async revokeClaimReleases(
-    tx: Prisma.TransactionClient,
-    claimId: string,
-    revokedAt: Date,
-    revokedReason: string,
-  ): Promise<void> {
-    await tx.release.updateMany({
-      where: { claimId, revokedAt: null },
-      data: { revokedAt, revokedReason },
-    });
   }
 
   public async findLatestEvidencePackage(claimId: string): Promise<{
@@ -601,7 +548,7 @@ export class ClaimsRepository {
     storage: StorageService,
     now: Date,
   ): Promise<{ readonly id: string; readonly storageKey: string; readonly sha256: Buffer }> {
-    return generateAndSaveEvidencePackage({
+    return persistClaimEvidencePackage({
       db: this.prisma,
       claimId,
       storage,

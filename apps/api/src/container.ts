@@ -36,6 +36,7 @@ import { RedisSessionStore } from './modules/auth/session-store.js';
 import { ClaimsController } from './modules/claims/claims.controller.js';
 import { ClaimsRepository } from './modules/claims/claims.repository.js';
 import { type ClaimJobEnqueuer, ClaimsService } from './modules/claims/claims.service.js';
+import { VerifierClaimsService } from './modules/claims/verifier-claims.service.js';
 import { ContactsController } from './modules/contacts/contacts.controller.js';
 import { ContactsRepository } from './modules/contacts/contacts.repository.js';
 import { ContactsService } from './modules/contacts/contacts.service.js';
@@ -301,7 +302,14 @@ export function createContainer(
     clock,
     kekCurrentVersion: config.KEK_CURRENT_VERSION,
   });
-  const claimsController = new ClaimsController(claimsService);
+  const verifierClaimsService = new VerifierClaimsService({
+    repo: claimsRepo,
+    audit: auditLogger,
+    keyWrapper,
+    storage: storageService,
+    clock,
+  });
+  const claimsController = new ClaimsController(claimsService, verifierClaimsService);
 
   const releasesRepo = new ReleasesRepository(prisma);
   const releasesService = new ReleasesService({

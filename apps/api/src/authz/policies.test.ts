@@ -5,6 +5,7 @@ import {
   canRevokeSession,
   hasAnyRole,
   isVerifiedEmailMatch,
+  resolveClaimAccessFlags,
 } from './policies.js';
 
 describe('authz pure policies (SEC-AUTHZ-02..04)', () => {
@@ -59,6 +60,82 @@ describe('authz pure policies (SEC-AUTHZ-02..04)', () => {
         new Date('2026-01-01T00:00:00Z'),
         'bob@test.example',
       ),
+    ).toBe(false);
+  });
+
+  it('resolves claim access flags accurately across all roles and conflicts', () => {
+    const verifiedAt = new Date('2026-01-01T00:00:00Z');
+    const base = {
+      claimOwnerId: 'owner-1',
+      contactEmail: 'claimant@test.example',
+    };
+
+    expect(
+      resolveClaimAccessFlags({
+        ...base,
+        actorUserId: 'claimant-1',
+        actorEmail: 'CLAIMANT@test.example',
+        actorEmailVerifiedAt: verifiedAt,
+        actorRoles: ['USER'],
+      }),
+    ).toEqual({
+      isClaimant: true,
+      isOwner: false,
+      isAdmin: false,
+      isVerifier: false,
+      canAccess: true,
+    });
+
+    expect(
+      resolveClaimAccessFlags({
+        ...base,
+        actorUserId: 'claimant-1',
+        actorEmail: 'claimant@test.example',
+        actorEmailVerifiedAt: null,
+        actorRoles: ['USER'],
+      }).canAccess,
+    ).toBe(false);
+
+    expect(
+      resolveClaimAccessFlags({
+        ...base,
+        actorUserId: 'owner-1',
+        actorEmail: 'owner@test.example',
+        actorEmailVerifiedAt: verifiedAt,
+        actorRoles: ['USER', 'VERIFIER'],
+      }),
+    ).toEqual({
+      isClaimant: false,
+      isOwner: true,
+      isAdmin: false,
+      isVerifier: false,
+      canAccess: true,
+    });
+
+    expect(
+      resolveClaimAccessFlags({
+        ...base,
+        actorUserId: 'verifier-1',
+        actorEmail: 'verifier@test.example',
+        actorEmailVerifiedAt: verifiedAt,
+        actorRoles: ['USER', 'VERIFIER'],
+      }),
+    ).toEqual({
+      isClaimant: false,
+      isOwner: false,
+      isAdmin: false,
+      isVerifier: true,
+      canAccess: true,
+    });
+
+    expect(
+      resolveClaimAccessFlags({
+        ...base,
+        actorUserId: 'outsider-1',
+        actorEmail: 'outsider@test.example',
+        actorEmailVerifiedAt: verifiedAt,
+        actorRoles: ['USER'],
+      }).canAccess,
     ).toBe(false);
   });
 });

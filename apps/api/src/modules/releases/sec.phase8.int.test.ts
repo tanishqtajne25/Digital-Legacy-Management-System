@@ -728,5 +728,38 @@ describe('Phase 8 Policy Engine, Releases, Jobs & Evidence (§11 DoD)', () => {
       }
     ).data.find((r) => r.claimId === revokeClaimId);
     expect(revokedRel?.isCurrentlyActive).toBe(false);
+
+    // Fresh INCAPACITY claim released -> automatic revoke on owner full-MFA login
+    const autoRevokeClaimId = await submitAndApproveClaim('INCAPACITY');
+    clock.advanceByMs(8 * DAY_MS);
+    await refreshActorSessionsAndTokens();
+    await processWaitingPeriodReleases({
+      prisma: container.prisma,
+      storage: container.storageService,
+      audit: container.auditLogger,
+      clock,
+      logger: container.logger,
+    });
+
+    const autoLoginRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: ownerEmail, password: ownerPassword })
+      .expect(200);
+    const autoMfaToken = (autoLoginRes.body as { data: { mfaToken: string } }).data.mfaToken;
+    const autoTotpCode = generateSync({
+      secret: ownerTotpSecret,
+      epoch: Math.floor(clock.now().getTime() / 1000),
+    });
+    const autoMfaRes = await request(app)
+      .post('/api/v1/auth/login/mfa')
+      .send({ mfaToken: autoMfaToken, code: autoTotpCode })
+      .expect(200);
+    ownerToken = (autoMfaRes.body as { data: { accessToken: string } }).data.accessToken;
+
+    const autoRevokedClaim = await container.prisma.claim.findUniqueOrThrow({
+      where: { id: autoRevokeClaimId },
+      select: { status: true },
+    });
+    expect(autoRevokedClaim.status).toBe('REVOKED');
   });
 });

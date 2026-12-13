@@ -73,3 +73,46 @@ export function canModifyUserRole(input: {
 
   return { allowed: true };
 }
+
+export interface ClaimAccessFlags {
+  readonly isClaimant: boolean;
+  readonly isOwner: boolean;
+  readonly isAdmin: boolean;
+  readonly isVerifier: boolean;
+  readonly canAccess: boolean;
+}
+
+/**
+ * Resolves all actor relationship flags for a claim without leaking existence to outsiders.
+ */
+export function resolveClaimAccessFlags(input: {
+  readonly actorUserId: string;
+  readonly actorEmail: string;
+  readonly actorEmailVerifiedAt: Date | null;
+  readonly actorRoles: readonly string[];
+  readonly claimOwnerId: string;
+  readonly contactEmail: string;
+}): ClaimAccessFlags {
+  const isClaimant = isVerifiedEmailMatch(
+    input.actorEmail,
+    input.actorEmailVerifiedAt,
+    input.contactEmail,
+  );
+  const isOwner = isResourceOwner(input.actorUserId, input.claimOwnerId);
+  const isAdmin = input.actorRoles.includes('ADMIN');
+  const isVerifier = canActAsClaimVerifier({
+    verifierUserId: input.actorUserId,
+    verifierEmail: input.actorEmail,
+    verifierRoles: input.actorRoles,
+    claimOwnerId: input.claimOwnerId,
+    contactEmail: input.contactEmail,
+  });
+
+  return {
+    isClaimant,
+    isOwner,
+    isAdmin,
+    isVerifier,
+    canAccess: isClaimant || isOwner || isAdmin || isVerifier,
+  };
+}

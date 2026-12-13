@@ -86,6 +86,207 @@ export class AuthService {
     this.deps = deps;
   }
 
+  private verifyUserTotpCode(userId: string, secretEnc: Buffer, code: string, now: Date): boolean {
+    const secretBuf = this.deps.keyWrapper.unwrap(
+      secretEnc,
+      buildAad('mfa_totp', userId, userId),
+      this.deps.kekCurrentVersion,
+    );
+    const totpSecret = secretBuf.toString('utf8');
+    secretBuf.fill(0);
+
+    const check = verifySync({
+      secret: totpSecret,
+      token: code,
+      epoch: Math.floor(now.getTime() / 1000),
+      epochTolerance: 30,
+    });
+    return check.valid;
+  }
+
+  private async handleFailedPasswordAttempt(
+    user: { readonly id: string; readonly email: string; readonly failedLoginCount: number },
+    now: Date,
+    meta: RequestMeta,
+  ): Promise<never> {
+    const nextCount = user.failedLoginCount + 1;
+    const shouldLock = nextCount >= MAX_FAILED_LOGINS;
+    const lockedUntil = shouldLock ? new Date(now.getTime() + LOCKOUT_DURATION_MS) : null;
+
+    await this.deps.repo.runInTransaction(async (tx) => {
+      await this.deps.repo.recordFailedLogin(tx, {
+        userId: user.id,
+        failedLoginCount: shouldLock ? 0 : nextCount,
+        lockedUntil,
+      });
+
+      await this.deps.audit.record(tx, {
+        actorUserId: user.id,
+        action: shouldLock ? 'auth.lockout' : 'auth.login.failure',
+        entityType: 'user',
+        entityId: user.id,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        metadata: { failedAttempts: nextCount },
+      });
+
+      if (shouldLock) {
+        await this.deps.repo.enqueueNotification(tx, {
+          recipientEmail: user.email,
+          template: 'SECURITY_ALERT',
+          payload: { reason: 'Account temporarily locked after repeated failed login attempts' },
+        });
+      }
+    });
+
+    throw new AuthError('Invalid email or password');
+  }
+
+  private async issueMfaChallenge(userId: string, meta: RequestMeta): Promise<LoginResult> {
+    const mfaToken = generateOpaqueToken();
+    await this.deps.redis.set(
+      mfaTokenRedisKey(mfaToken.hash),
+      JSON.stringify({ userId }),
+      'EX',
+      MFA_TOKEN_TTL_SEC,
+    );
+
+    await this.deps.repo.runInTransaction(async (tx) => {
+      await this.deps.audit.record(tx, {
+        actorUserId: userId,
+        action: 'auth.login.password_ok',
+        entityType: 'user',
+        entityId: userId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+    });
+
+    return { mfaRequired: true, mfaToken: mfaToken.raw };
+  }
+
+  private async issuePreMfaSession(
+    userId: string,
+    now: Date,
+    meta: RequestMeta,
+  ): Promise<LoginResult> {
+    const refreshToken = generateOpaqueToken();
+    const refreshExpiresAt = new Date(
+      now.getTime() + this.deps.refreshTokenTtlDays * 24 * 60 * 60 * 1000,
+    );
+
+    const { sessionId } = await this.deps.repo.runInTransaction(async (tx) => {
+      const created = await this.deps.repo.createSessionWithRefreshToken(tx, {
+        userId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        mfaAt: null,
+        refreshTokenHash: refreshToken.hash,
+        refreshExpiresAt,
+      });
+
+      await this.deps.audit.record(tx, {
+        actorUserId: userId,
+        action: 'auth.login.pre_mfa',
+        entityType: 'session',
+        entityId: created.sessionId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+
+      return created;
+    });
+
+    const accessToken = await this.deps.jwtService.signAccessToken({
+      userId,
+      sessionId,
+      amr: ['pwd'],
+      now,
+    });
+
+    return {
+      mfaRequired: false,
+      mfaSetupRequired: true,
+      accessToken,
+      refreshTokenRaw: refreshToken.raw,
+    };
+  }
+
+  private async verifySecondFactorForLogin(
+    user: { readonly id: string; readonly mfaSecretEnc: Buffer },
+    input: LoginMfaRequest,
+    now: Date,
+    meta: RequestMeta,
+  ): Promise<string | null> {
+    if (input.code) {
+      if (!this.verifyUserTotpCode(user.id, user.mfaSecretEnc, input.code, now)) {
+        await this.deps.repo.runInTransaction(async (tx) => {
+          await this.deps.audit.record(tx, {
+            actorUserId: user.id,
+            action: 'auth.mfa.failure',
+            entityType: 'user',
+            entityId: user.id,
+            ip: meta.ip,
+            userAgent: meta.userAgent,
+            metadata: { method: 'totp' },
+          });
+        });
+        throw new AuthError('Invalid verification code');
+      }
+      return null;
+    }
+
+    if (input.recoveryCode) {
+      const candidateBuf = Buffer.from(hashRecoveryCode(input.recoveryCode), 'hex');
+      const unusedCodes = await this.deps.repo.findUnusedRecoveryCodes(user.id);
+      const matched = unusedCodes.find((row) =>
+        constantTimeEqual(Buffer.from(row.codeHash, 'hex'), candidateBuf),
+      );
+      if (!matched) {
+        await this.deps.repo.runInTransaction(async (tx) => {
+          await this.deps.audit.record(tx, {
+            actorUserId: user.id,
+            action: 'auth.mfa.failure',
+            entityType: 'user',
+            entityId: user.id,
+            ip: meta.ip,
+            userAgent: meta.userAgent,
+            metadata: { method: 'recovery_code' },
+          });
+        });
+        throw new AuthError('Invalid recovery code');
+      }
+      return matched.id;
+    }
+
+    throw new AuthError('MFA verification code is required');
+  }
+
+  private async handleRefreshReuseDetected(
+    token: { readonly sessionId: string; readonly userEmail: string; readonly userId: string },
+    now: Date,
+    meta: RequestMeta,
+  ): Promise<never> {
+    await this.deps.repo.runInTransaction(async (tx) => {
+      await this.deps.repo.revokeSession(tx, token.sessionId, now);
+      await this.deps.repo.enqueueNotification(tx, {
+        recipientEmail: token.userEmail,
+        template: 'SECURITY_ALERT',
+        payload: { reason: 'Refresh token reuse detected; session revoked' },
+      });
+      await this.deps.audit.record(tx, {
+        actorUserId: token.userId,
+        action: 'auth.refresh.reuse_detected',
+        entityType: 'session',
+        entityId: token.sessionId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+    });
+    await this.deps.sessionStore.invalidateSession(token.sessionId);
+    throw new AuthError('Refresh token reuse detected; session revoked');
+  }
+
   public async register(
     input: RegisterRequest,
     meta: RequestMeta,
@@ -202,37 +403,7 @@ export class AuthService {
 
     const validPassword = await verifyPassword(user.passwordHash, input.password);
     if (!validPassword) {
-      const nextCount = user.failedLoginCount + 1;
-      const shouldLock = nextCount >= MAX_FAILED_LOGINS;
-      const lockedUntil = shouldLock ? new Date(now.getTime() + LOCKOUT_DURATION_MS) : null;
-
-      await this.deps.repo.runInTransaction(async (tx) => {
-        await this.deps.repo.recordFailedLogin(tx, {
-          userId: user.id,
-          failedLoginCount: shouldLock ? 0 : nextCount,
-          lockedUntil,
-        });
-
-        await this.deps.audit.record(tx, {
-          actorUserId: user.id,
-          action: shouldLock ? 'auth.lockout' : 'auth.login.failure',
-          entityType: 'user',
-          entityId: user.id,
-          ip: meta.ip,
-          userAgent: meta.userAgent,
-          metadata: { failedAttempts: nextCount },
-        });
-
-        if (shouldLock) {
-          await this.deps.repo.enqueueNotification(tx, {
-            recipientEmail: user.email,
-            template: 'SECURITY_ALERT',
-            payload: { reason: 'Account temporarily locked after repeated failed login attempts' },
-          });
-        }
-      });
-
-      throw new AuthError('Invalid email or password');
+      await this.handleFailedPasswordAttempt(user, now, meta);
     }
 
     if (user.status !== 'ACTIVE') {
@@ -255,68 +426,10 @@ export class AuthService {
     }
 
     if (user.mfaEnabledAt !== null) {
-      const mfaToken = generateOpaqueToken();
-      await this.deps.redis.set(
-        mfaTokenRedisKey(mfaToken.hash),
-        JSON.stringify({ userId: user.id }),
-        'EX',
-        MFA_TOKEN_TTL_SEC,
-      );
-
-      await this.deps.repo.runInTransaction(async (tx) => {
-        await this.deps.audit.record(tx, {
-          actorUserId: user.id,
-          action: 'auth.login.password_ok',
-          entityType: 'user',
-          entityId: user.id,
-          ip: meta.ip,
-          userAgent: meta.userAgent,
-        });
-      });
-
-      return { mfaRequired: true, mfaToken: mfaToken.raw };
+      return this.issueMfaChallenge(user.id, meta);
     }
 
-    const refreshToken = generateOpaqueToken();
-    const refreshExpiresAt = new Date(
-      now.getTime() + this.deps.refreshTokenTtlDays * 24 * 60 * 60 * 1000,
-    );
-
-    const { sessionId } = await this.deps.repo.runInTransaction(async (tx) => {
-      const created = await this.deps.repo.createSessionWithRefreshToken(tx, {
-        userId: user.id,
-        ip: meta.ip,
-        userAgent: meta.userAgent,
-        mfaAt: null,
-        refreshTokenHash: refreshToken.hash,
-        refreshExpiresAt,
-      });
-
-      await this.deps.audit.record(tx, {
-        actorUserId: user.id,
-        action: 'auth.login.pre_mfa',
-        entityType: 'session',
-        entityId: created.sessionId,
-        ip: meta.ip,
-        userAgent: meta.userAgent,
-      });
-
-      return created;
-    });
-
-    const accessToken = await this.deps.jwtService.signAccessToken({
-      userId: user.id,
-      sessionId,
-      amr: ['pwd'],
-      now,
-    });
-
-    return {
-      mfaRequired: false,
-      mfaSetupRequired: true,
-      accessToken,
-      refreshTokenRaw: refreshToken.raw,
-    };
+    return this.issuePreMfaSession(user.id, now, meta);
   }
 
   public async loginMfa(input: LoginMfaRequest, meta: RequestMeta): Promise<TokenPairResult> {
@@ -333,60 +446,12 @@ export class AuthService {
       throw new AuthError('Invalid or expired MFA token');
     }
 
-    let consumedRecoveryId: string | null = null;
-    if (input.code) {
-      const secretBuf = this.deps.keyWrapper.unwrap(
-        user.mfaSecretEnc,
-        buildAad('mfa_totp', user.id, user.id),
-        this.deps.kekCurrentVersion,
-      );
-      const totpSecret = secretBuf.toString('utf8');
-      secretBuf.fill(0);
-
-      const check = verifySync({
-        secret: totpSecret,
-        token: input.code,
-        epoch: Math.floor(now.getTime() / 1000),
-        epochTolerance: 30,
-      });
-      if (!check.valid) {
-        await this.deps.repo.runInTransaction(async (tx) => {
-          await this.deps.audit.record(tx, {
-            actorUserId: user.id,
-            action: 'auth.mfa.failure',
-            entityType: 'user',
-            entityId: user.id,
-            ip: meta.ip,
-            userAgent: meta.userAgent,
-            metadata: { method: 'totp' },
-          });
-        });
-        throw new AuthError('Invalid verification code');
-      }
-    } else if (input.recoveryCode) {
-      const candidateBuf = Buffer.from(hashRecoveryCode(input.recoveryCode), 'hex');
-      const unusedCodes = await this.deps.repo.findUnusedRecoveryCodes(user.id);
-      const matched = unusedCodes.find((row) =>
-        constantTimeEqual(Buffer.from(row.codeHash, 'hex'), candidateBuf),
-      );
-      if (!matched) {
-        await this.deps.repo.runInTransaction(async (tx) => {
-          await this.deps.audit.record(tx, {
-            actorUserId: user.id,
-            action: 'auth.mfa.failure',
-            entityType: 'user',
-            entityId: user.id,
-            ip: meta.ip,
-            userAgent: meta.userAgent,
-            metadata: { method: 'recovery_code' },
-          });
-        });
-        throw new AuthError('Invalid recovery code');
-      }
-      consumedRecoveryId = matched.id;
-    } else {
-      throw new AuthError('MFA verification code is required');
-    }
+    const consumedRecoveryId = await this.verifySecondFactorForLogin(
+      { id: user.id, mfaSecretEnc: user.mfaSecretEnc },
+      input,
+      now,
+      meta,
+    );
 
     const refreshToken = generateOpaqueToken();
     const refreshExpiresAt = new Date(
@@ -452,24 +517,7 @@ export class AuthService {
     }
 
     if (token.usedAt !== null || token.sessionRevokedAt !== null) {
-      await this.deps.repo.runInTransaction(async (tx) => {
-        await this.deps.repo.revokeSession(tx, token.sessionId, now);
-        await this.deps.repo.enqueueNotification(tx, {
-          recipientEmail: token.userEmail,
-          template: 'SECURITY_ALERT',
-          payload: { reason: 'Refresh token reuse detected; session revoked' },
-        });
-        await this.deps.audit.record(tx, {
-          actorUserId: token.userId,
-          action: 'auth.refresh.reuse_detected',
-          entityType: 'session',
-          entityId: token.sessionId,
-          ip: meta.ip,
-          userAgent: meta.userAgent,
-        });
-      });
-      await this.deps.sessionStore.invalidateSession(token.sessionId);
-      throw new AuthError('Refresh token reuse detected; session revoked');
+      await this.handleRefreshReuseDetected(token, now, meta);
     }
 
     const maxSessionEndMs =
@@ -733,21 +781,7 @@ export class AuthService {
       if (!input.code) {
         throw new AuthError('TOTP code is required for step-up authentication');
       }
-      const secretBuf = this.deps.keyWrapper.unwrap(
-        user.mfaSecretEnc,
-        buildAad('mfa_totp', user.id, user.id),
-        this.deps.kekCurrentVersion,
-      );
-      const totpSecret = secretBuf.toString('utf8');
-      secretBuf.fill(0);
-
-      const check = verifySync({
-        secret: totpSecret,
-        token: input.code,
-        epoch: Math.floor(now.getTime() / 1000),
-        epochTolerance: 30,
-      });
-      if (!check.valid) {
+      if (!this.verifyUserTotpCode(user.id, user.mfaSecretEnc, input.code, now)) {
         throw new AuthError('Invalid verification code');
       }
     } else if (input.password) {

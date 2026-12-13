@@ -11,6 +11,7 @@ import { getAuthContext } from '../../middleware/authenticate.js';
 import { getValidated } from '../../middleware/validate.js';
 import type { RequestMeta } from '../auth/auth.service.js';
 import type { ClaimsService } from './claims.service.js';
+import type { VerifierClaimsService } from './verifier-claims.service.js';
 
 function getMeta(req: Request): RequestMeta {
   return {
@@ -21,9 +22,11 @@ function getMeta(req: Request): RequestMeta {
 
 export class ClaimsController {
   private readonly service: ClaimsService;
+  private readonly verifierService: VerifierClaimsService;
 
-  public constructor(service: ClaimsService) {
+  public constructor(service: ClaimsService, verifierService: VerifierClaimsService) {
     this.service = service;
+    this.verifierService = verifierService;
   }
 
   public createClaim = async (req: Request, res: Response): Promise<void> => {
@@ -87,7 +90,7 @@ export class ClaimsController {
   public listVerifierQueue = async (_req: Request, res: Response): Promise<void> => {
     const auth = getAuthContext(res);
     const { query } = getValidated<unknown, VerifierQueueQuery>(res);
-    const result = await this.service.listVerifierQueue(auth, query);
+    const result = await this.verifierService.listVerifierQueue(auth, query);
     res.status(200).json({
       data: result.items,
       ...(result.nextCursor ? { meta: { nextCursor: result.nextCursor } } : {}),
@@ -97,14 +100,14 @@ export class ClaimsController {
   public getVerifierClaimDetail = async (_req: Request, res: Response): Promise<void> => {
     const auth = getAuthContext(res);
     const { params } = getValidated<unknown, unknown, { id: string }>(res);
-    const data = await this.service.getVerifierClaimDetail(auth, params.id);
+    const data = await this.verifierService.getVerifierClaimDetail(auth, params.id);
     res.status(200).json({ data });
   };
 
   public streamVerifierDocument = async (req: Request, res: Response): Promise<void> => {
     const auth = getAuthContext(res);
     const { params } = getValidated<unknown, unknown, { id: string; docId: string }>(res);
-    const file = await this.service.streamVerifierDocument(
+    const file = await this.verifierService.streamVerifierDocument(
       auth,
       params.id,
       params.docId,
@@ -120,7 +123,12 @@ export class ClaimsController {
   public approveClaim = async (req: Request, res: Response): Promise<void> => {
     const auth = getAuthContext(res);
     const { params, body } = getValidated<VerifierApproveRequest, unknown, { id: string }>(res);
-    const data = await this.service.approveClaim(auth, params.id, body?.decisionNote, getMeta(req));
+    const data = await this.verifierService.approveClaim(
+      auth,
+      params.id,
+      body?.decisionNote,
+      getMeta(req),
+    );
     res.status(200).json({ data });
   };
 
@@ -129,7 +137,12 @@ export class ClaimsController {
     const { params, body } = getValidated<VerifierDecisionNoteRequest, unknown, { id: string }>(
       res,
     );
-    const data = await this.service.rejectClaim(auth, params.id, body.decisionNote, getMeta(req));
+    const data = await this.verifierService.rejectClaim(
+      auth,
+      params.id,
+      body.decisionNote,
+      getMeta(req),
+    );
     res.status(200).json({ data });
   };
 
@@ -138,7 +151,12 @@ export class ClaimsController {
     const { params, body } = getValidated<VerifierDecisionNoteRequest, unknown, { id: string }>(
       res,
     );
-    const data = await this.service.requestInfo(auth, params.id, body.decisionNote, getMeta(req));
+    const data = await this.verifierService.requestInfo(
+      auth,
+      params.id,
+      body.decisionNote,
+      getMeta(req),
+    );
     res.status(200).json({ data });
   };
 
