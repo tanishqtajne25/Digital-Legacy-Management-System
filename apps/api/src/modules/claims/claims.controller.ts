@@ -1,4 +1,5 @@
 import type {
+  ClaimActionReasonRequest,
   CreateClaimRequest,
   PaginationQuery,
   VerifierApproveRequest,
@@ -139,5 +140,40 @@ export class ClaimsController {
     );
     const data = await this.service.requestInfo(auth, params.id, body.decisionNote, getMeta(req));
     res.status(200).json({ data });
+  };
+
+  public listClaimsAgainstMe = async (_req: Request, res: Response): Promise<void> => {
+    const auth = getAuthContext(res);
+    const { query } = getValidated<unknown, PaginationQuery>(res);
+    const result = await this.service.listClaimsAgainstMe(auth, query);
+    res.status(200).json({
+      data: result.items,
+      ...(result.nextCursor ? { meta: { nextCursor: result.nextCursor } } : {}),
+    });
+  };
+
+  public contestClaim = async (req: Request, res: Response): Promise<void> => {
+    const auth = getAuthContext(res);
+    const { params, body } = getValidated<ClaimActionReasonRequest, unknown, { id: string }>(res);
+    const data = await this.service.contestClaim(auth, params.id, body?.reason, getMeta(req));
+    res.status(200).json({ data });
+  };
+
+  public revokeClaim = async (req: Request, res: Response): Promise<void> => {
+    const auth = getAuthContext(res);
+    const { params, body } = getValidated<ClaimActionReasonRequest, unknown, { id: string }>(res);
+    const data = await this.service.revokeClaim(auth, params.id, body?.reason, getMeta(req));
+    res.status(200).json({ data });
+  };
+
+  public downloadEvidencePackage = async (req: Request, res: Response): Promise<void> => {
+    const auth = getAuthContext(res);
+    const { params } = getValidated<unknown, unknown, { id: string }>(res);
+    const file = await this.service.downloadEvidencePackage(auth, params.id, getMeta(req));
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).send(file.pdfBuffer);
   };
 }

@@ -8,6 +8,8 @@ import type {
   VerificationMethod,
   VerificationResult,
 } from '@prisma/client';
+import { generateAndSaveEvidencePackage } from '../../jobs/release-lifecycle.job.js';
+import type { StorageService } from '../../lib/storage/storage-service.js';
 
 export interface ClaimListItemDto {
   readonly id: string;
@@ -497,6 +499,113 @@ export class ClaimsRepository {
         template: input.template,
         payload: input.payload as Prisma.InputJsonValue,
       },
+    });
+  }
+
+  public async listClaimsAgainstOwner(
+    ownerId: string,
+    limit: number,
+    cursor?: string,
+  ): Promise<{
+    readonly items: readonly ClaimListItemDto[];
+    readonly nextCursor?: string | undefined;
+  }> {
+    const rows = await this.prisma.claim.findMany({
+      where: { contact: { ownerId } },
+      take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        contactId: true,
+        trigger: true,
+        status: true,
+        submittedAt: true,
+        waitingPeriodEndsAt: true,
+        decidedAt: true,
+        decisionNote: true,
+        createdAt: true,
+        contact: {
+          select: {
+            fullName: true,
+            owner: { select: { fullName: true } },
+          },
+        },
+      },
+    });
+
+    const hasMore = rows.length > limit;
+    const slice = hasMore ? rows.slice(0, limit) : rows;
+    return {
+      items: slice.map((c) => ({
+        id: c.id,
+        contactId: c.contactId,
+        trigger: c.trigger,
+        status: c.status,
+        ownerName: c.contact.owner.fullName,
+        submittedAt: c.submittedAt ? c.submittedAt.toISOString() : null,
+        waitingPeriodEndsAt: c.waitingPeriodEndsAt ? c.waitingPeriodEndsAt.toISOString() : null,
+        decidedAt: c.decidedAt ? c.decidedAt.toISOString() : null,
+        decisionNote: c.decisionNote,
+        createdAt: c.createdAt.toISOString(),
+      })),
+      nextCursor: hasMore ? slice.at(-1)?.id : undefined,
+    };
+  }
+
+  public async listActiveAdminEmails(): Promise<readonly string[]> {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        status: 'ACTIVE',
+        userRoles: { some: { role: { name: 'ADMIN' } } },
+      },
+      select: { email: true },
+    });
+    return rows.map((r) => r.email);
+  }
+
+  public async revokeClaimReleases(
+    tx: Prisma.TransactionClient,
+    claimId: string,
+    revokedAt: Date,
+    revokedReason: string,
+  ): Promise<void> {
+    await tx.release.updateMany({
+      where: { claimId, revokedAt: null },
+      data: { revokedAt, revokedReason },
+    });
+  }
+
+  public async findLatestEvidencePackage(claimId: string): Promise<{
+    readonly id: string;
+    readonly storageKey: string;
+    readonly sha256: Buffer;
+  } | null> {
+    const row = await this.prisma.evidencePackage.findFirst({
+      where: { claimId },
+      orderBy: { generatedAt: 'desc' },
+      select: { id: true, storageKey: true, sha256: true },
+    });
+    if (!row) {
+      return null;
+    }
+    return {
+      id: row.id,
+      storageKey: row.storageKey,
+      sha256: Buffer.from(row.sha256),
+    };
+  }
+
+  public async createEvidencePackageForClaim(
+    claimId: string,
+    storage: StorageService,
+    now: Date,
+  ): Promise<{ readonly id: string; readonly storageKey: string; readonly sha256: Buffer }> {
+    return generateAndSaveEvidencePackage({
+      db: this.prisma,
+      claimId,
+      storage,
+      now,
     });
   }
 }

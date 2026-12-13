@@ -1,4 +1,5 @@
 import {
+  claimActionReasonSchema,
   claimDocParamsSchema,
   createClaimRequestSchema,
   emptyBodySchema,
@@ -20,6 +21,7 @@ import type { ClaimsController } from './claims.controller.js';
 export function createClaimsRouter(deps: {
   readonly controller: ClaimsController;
   readonly authenticateFull: RequestHandler;
+  readonly requireStepUp: RequestHandler;
   readonly claimSubmitLimiter: RateLimiterAbstract;
   readonly uploadRateLimiter: RateLimiterAbstract;
   readonly maxUploadMb: number;
@@ -95,6 +97,49 @@ export function createClaimsRouter(deps: {
     deps.authenticateFull,
     validate({ params: uuidParamSchema, body: emptyBodySchema }),
     deps.controller.withdrawClaim,
+  );
+
+  router.post(
+    '/:id/contest',
+    declareAccess('AUTH'),
+    deps.authenticateFull,
+    deps.requireStepUp,
+    validate({ params: uuidParamSchema, body: claimActionReasonSchema }),
+    deps.controller.contestClaim,
+  );
+
+  router.post(
+    '/:id/revoke',
+    declareAccess('AUTH'),
+    deps.authenticateFull,
+    deps.requireStepUp,
+    validate({ params: uuidParamSchema, body: claimActionReasonSchema }),
+    deps.controller.revokeClaim,
+  );
+
+  router.get(
+    '/:id/evidence',
+    declareAccess('AUTH'),
+    deps.authenticateFull,
+    validate({ params: uuidParamSchema }),
+    deps.controller.downloadEvidencePackage,
+  );
+
+  return router;
+}
+
+export function createMeClaimsRouter(deps: {
+  readonly controller: ClaimsController;
+  readonly authenticateFull: RequestHandler;
+}): Router {
+  const router = Router();
+
+  router.get(
+    '/claims-against-me',
+    declareAccess('AUTH'),
+    deps.authenticateFull,
+    validate({ query: paginationQuerySchema }),
+    deps.controller.listClaimsAgainstMe,
   );
 
   return router;

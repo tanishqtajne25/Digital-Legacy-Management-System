@@ -19,7 +19,12 @@ import {
 } from '../../domain/verification-scoring.js';
 import type { AuditLogger } from '../../lib/audit/audit-logger.js';
 import type { Clock } from '../../lib/clock.js';
-import { type KeyWrapper, decryptWithKek, encryptWithKek } from '../../lib/crypto/index.js';
+import {
+  type KeyWrapper,
+  constantTimeEqual,
+  decryptWithKek,
+  encryptWithKek,
+} from '../../lib/crypto/index.js';
 import {
   AppError,
   ConflictError,
@@ -667,5 +672,196 @@ export class ClaimsService {
     });
 
     return this.getClaim(auth, claimId);
+  }
+
+  public async listClaimsAgainstMe(
+    auth: AuthContext,
+    query: PaginationQuery,
+  ): Promise<{
+    readonly items: readonly ClaimListItemDto[];
+    readonly nextCursor?: string | undefined;
+  }> {
+    return this.deps.repo.listClaimsAgainstOwner(auth.userId, query.limit, query.cursor);
+  }
+
+  public async contestClaim(
+    auth: AuthContext,
+    claimId: string,
+    reason: string | undefined,
+    meta: RequestMeta,
+  ): Promise<ClaimDetailDto> {
+    const claim = await this.deps.repo.findClaimContext(claimId);
+    if (!claim || claim.ownerId !== auth.userId) {
+      throw new NotFoundError('Claim not found');
+    }
+
+    const nextStatus = assertTransition(claim.status, 'CONTEST', 'OWNER');
+    const now = this.deps.clock.now();
+    const note = reason ?? 'Contested by owner during waiting period';
+    const adminEmails = await this.deps.repo.listActiveAdminEmails();
+
+    await this.deps.repo.runInTransaction(async (tx) => {
+      await this.deps.repo.updateClaimStatus(tx, claimId, {
+        status: nextStatus,
+        decidedBy: auth.userId,
+        decidedAt: now,
+        decisionNote: note,
+      });
+
+      await this.deps.repo.enqueueNotification(tx, {
+        recipientEmail: claim.contactEmail,
+        template: 'CLAIM_CONTESTED',
+        payload: { claimId, reason: note },
+      });
+      await this.deps.repo.enqueueNotification(tx, {
+        recipientEmail: claim.ownerEmail,
+        template: 'CLAIM_CONTESTED',
+        payload: { claimId, reason: note },
+      });
+      for (const adminEmail of adminEmails) {
+        await this.deps.repo.enqueueNotification(tx, {
+          recipientEmail: adminEmail,
+          template: 'SECURITY_ALERT',
+          payload: { reason: `Owner contested claim ${claimId}: ${note}` },
+        });
+      }
+
+      await this.deps.audit.record(tx, {
+        actorUserId: auth.userId,
+        action: 'claim.contested',
+        entityType: 'claim',
+        entityId: claimId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        metadata: { reason: note },
+      });
+    });
+
+    await this.deps.repo.createEvidencePackageForClaim(claimId, this.deps.storage, now);
+    return this.getClaim(auth, claimId);
+  }
+
+  public async revokeClaim(
+    auth: AuthContext,
+    claimId: string,
+    reason: string | undefined,
+    meta: RequestMeta,
+  ): Promise<ClaimDetailDto> {
+    const claim = await this.deps.repo.findClaimContext(claimId);
+    const isOwner = Boolean(claim && claim.ownerId === auth.userId);
+    const isAdmin = auth.roles.includes('ADMIN');
+    if (!claim || (!isOwner && !isAdmin)) {
+      throw new NotFoundError('Claim not found');
+    }
+
+    const actor = isOwner ? 'OWNER' : 'ADMIN';
+    if (actor === 'OWNER' && claim.trigger !== 'INCAPACITY') {
+      throw new ForbiddenError('Owners may only revoke active incapacity releases');
+    }
+
+    const nextStatus = assertTransition(claim.status, 'REVOKE', actor);
+    const now = this.deps.clock.now();
+    const note = reason ?? (isOwner ? 'Owner confirmed recovery' : 'Revoked by administrator');
+
+    await this.deps.repo.runInTransaction(async (tx) => {
+      await this.deps.repo.revokeClaimReleases(tx, claimId, now, note);
+      await this.deps.repo.updateClaimStatus(tx, claimId, {
+        status: nextStatus,
+        decidedBy: auth.userId,
+        decidedAt: now,
+        decisionNote: note,
+      });
+
+      await this.deps.repo.enqueueNotification(tx, {
+        recipientEmail: claim.contactEmail,
+        template: 'RELEASE_REVOKED',
+        payload: { claimId, reason: note },
+      });
+      await this.deps.repo.enqueueNotification(tx, {
+        recipientEmail: claim.ownerEmail,
+        template: 'RELEASE_REVOKED',
+        payload: { claimId, reason: note },
+      });
+
+      await this.deps.audit.record(tx, {
+        actorUserId: auth.userId,
+        action: 'claim.revoked',
+        entityType: 'claim',
+        entityId: claimId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        metadata: { actor, reason: note },
+      });
+    });
+
+    await this.deps.repo.createEvidencePackageForClaim(claimId, this.deps.storage, now);
+    return this.getClaim(auth, claimId);
+  }
+
+  public async downloadEvidencePackage(
+    auth: AuthContext,
+    claimId: string,
+    meta: RequestMeta,
+  ): Promise<{ readonly filename: string; readonly pdfBuffer: Buffer }> {
+    const claim = await this.deps.repo.findClaimContext(claimId);
+    if (!claim) {
+      throw new NotFoundError('Claim not found');
+    }
+
+    const user = await this.deps.repo.findUserVerificationState(auth.userId);
+    const isClaimant = Boolean(
+      user && isVerifiedEmailMatch(user.email, user.emailVerifiedAt, claim.contactEmail),
+    );
+    const isOwner = claim.ownerId === auth.userId;
+    const isAdmin = auth.roles.includes('ADMIN');
+    const isVerifier = canActAsClaimVerifier({
+      verifierUserId: auth.userId,
+      verifierEmail: auth.email,
+      verifierRoles: auth.roles,
+      claimOwnerId: claim.ownerId,
+      contactEmail: claim.contactEmail,
+    });
+
+    if (!isClaimant && !isOwner && !isAdmin && !isVerifier) {
+      throw new NotFoundError('Claim not found');
+    }
+
+    let pkg = await this.deps.repo.findLatestEvidencePackage(claimId);
+    if (!pkg) {
+      const eligible =
+        claim.status === 'RELEASED' ||
+        claim.status === 'CONTESTED' ||
+        claim.status === 'EXPIRED' ||
+        claim.status === 'REVOKED' ||
+        claim.status === 'REJECTED';
+      if (!eligible) {
+        throw new NotFoundError('Evidence package not yet generated');
+      }
+      pkg = await this.deps.repo.createEvidencePackageForClaim(
+        claimId,
+        this.deps.storage,
+        this.deps.clock.now(),
+      );
+    }
+
+    const pdfBuffer = await this.deps.storage.get(pkg.storageKey);
+    const actualHash = createHash('sha256').update(pdfBuffer).digest();
+    if (!constantTimeEqual(actualHash, pkg.sha256)) {
+      throw new ConflictError('Evidence package integrity check failed');
+    }
+
+    await this.deps.repo.runInTransaction(async (tx) => {
+      await this.deps.audit.record(tx, {
+        actorUserId: auth.userId,
+        action: 'evidence.downloaded',
+        entityType: 'claim',
+        entityId: claimId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        metadata: { evidencePackageId: pkg.id },
+      });
+    });
+
+    return { filename: `evidence-${claimId}.pdf`, pdfBuffer };
   }
 }

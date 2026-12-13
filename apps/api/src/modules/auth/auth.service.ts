@@ -6,6 +6,7 @@ import type {
   ResetPasswordRequest,
   StepUpRequest,
 } from '@legacy/shared';
+import type { Prisma } from '@prisma/client';
 import type { Redis } from 'ioredis';
 import { verifySync } from 'otplib';
 import type { AuditLogger } from '../../lib/audit/audit-logger.js';
@@ -63,6 +64,15 @@ export interface AuthServiceDeps {
   readonly clock: Clock;
   readonly kekCurrentVersion: number;
   readonly refreshTokenTtlDays: number;
+  readonly onFullMfaLogin?:
+    | ((
+        tx: Prisma.TransactionClient,
+        userId: string,
+        email: string,
+        now: Date,
+        meta: RequestMeta,
+      ) => Promise<void>)
+    | undefined;
 }
 
 function mfaTokenRedisKey(tokenHash: Buffer): string {
@@ -415,6 +425,10 @@ export class AuthService {
         userAgent: meta.userAgent,
         metadata: { method: consumedRecoveryId ? 'recovery_code' : 'totp' },
       });
+
+      if (this.deps.onFullMfaLogin) {
+        await this.deps.onFullMfaLogin(tx, user.id, user.email, now, meta);
+      }
 
       return created;
     });

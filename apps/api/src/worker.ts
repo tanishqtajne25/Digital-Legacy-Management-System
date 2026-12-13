@@ -2,11 +2,17 @@ import { Queue, Worker } from 'bullmq';
 import { loadConfig } from './config/env.js';
 import { createContainer } from './container.js';
 import { processPendingNotifications } from './jobs/send-notifications.job.js';
+import {
+  processExpireReleases,
+  processWaitingPeriodReleases,
+} from './jobs/release-lifecycle.job.js';
 import { processVerifyDocumentJob } from './jobs/verify-document.job.js';
 
 export const LEGACY_QUEUE_NAME = 'legacy-jobs';
 const SEND_NOTIFICATIONS_JOB = 'send-notifications';
 export const VERIFY_DOCUMENT_JOB = 'verify-document';
+const WAITING_PERIOD_JOB = 'waiting-period';
+const EXPIRE_RELEASES_JOB = 'expire-releases';
 
 async function startWorker(): Promise<void> {
   const config = loadConfig();
@@ -19,6 +25,16 @@ async function startWorker(): Promise<void> {
     SEND_NOTIFICATIONS_JOB,
     { every: 15_000 },
     { name: SEND_NOTIFICATIONS_JOB },
+  );
+  await queue.upsertJobScheduler(
+    WAITING_PERIOD_JOB,
+    { every: 60_000 },
+    { name: WAITING_PERIOD_JOB },
+  );
+  await queue.upsertJobScheduler(
+    EXPIRE_RELEASES_JOB,
+    { every: 300_000 },
+    { name: EXPIRE_RELEASES_JOB },
   );
 
   const worker = new Worker(
@@ -34,6 +50,34 @@ async function startWorker(): Promise<void> {
         });
         if (sent > 0) {
           container.logger.info({ sent }, 'Processed notification outbox batch');
+        }
+        return;
+      }
+
+      if (job.name === WAITING_PERIOD_JOB) {
+        const released = await processWaitingPeriodReleases({
+          prisma: container.prisma,
+          storage: container.storageService,
+          audit: container.auditLogger,
+          clock: container.clock,
+          logger: container.logger,
+        });
+        if (released > 0) {
+          container.logger.info({ released }, 'Processed waiting-period releases');
+        }
+        return;
+      }
+
+      if (job.name === EXPIRE_RELEASES_JOB) {
+        const expired = await processExpireReleases({
+          prisma: container.prisma,
+          storage: container.storageService,
+          audit: container.auditLogger,
+          clock: container.clock,
+          logger: container.logger,
+        });
+        if (expired > 0) {
+          container.logger.info({ expired }, 'Processed expired incapacity releases');
         }
         return;
       }

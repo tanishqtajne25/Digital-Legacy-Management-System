@@ -145,6 +145,7 @@ describe('Phase 4 Authorisation, Users, Audit Chain & Admin (SEC-AUTHZ-01..06, S
         vaultController: container.vaultController,
         contactsController: container.contactsController,
         claimsController: container.claimsController,
+        releasesController: container.releasesController,
       },
     });
 
@@ -287,6 +288,16 @@ describe('Phase 4 Authorisation, Users, Audit Chain & Admin (SEC-AUTHZ-01..06, S
         method: 'get',
         path: '/api/v1/verifier/claims',
         expected: { unauth: 401, user: 403, verifier: 200, admin: 403 },
+      },
+      {
+        method: 'get',
+        path: '/api/v1/me/claims-against-me',
+        expected: { unauth: 401, user: 200, verifier: 200, admin: 200 },
+      },
+      {
+        method: 'get',
+        path: '/api/v1/releases',
+        expected: { unauth: 401, user: 200, verifier: 200, admin: 200 },
       },
     ];
 

@@ -21,7 +21,11 @@ import { createAdminAuditRouter, createMyAuditRouter } from './modules/audit/aud
 import type { AuthController } from './modules/auth/auth.controller.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import type { ClaimsController } from './modules/claims/claims.controller.js';
-import { createClaimsRouter, createVerifierRouter } from './modules/claims/claims.routes.js';
+import {
+  createClaimsRouter,
+  createMeClaimsRouter,
+  createVerifierRouter,
+} from './modules/claims/claims.routes.js';
 import type { ContactsController } from './modules/contacts/contacts.controller.js';
 import {
   createAssetGrantsSubRouter,
@@ -32,6 +36,8 @@ import {
 import { createHealthRouter, type ReadinessChecker } from './modules/health/health.routes.js';
 import type { MfaController } from './modules/mfa/mfa.controller.js';
 import { createMfaRouter } from './modules/mfa/mfa.routes.js';
+import type { ReleasesController } from './modules/releases/releases.controller.js';
+import { createReleasesRouter } from './modules/releases/releases.routes.js';
 import type { UsersController } from './modules/users/users.controller.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
 import type { VaultController } from './modules/vault/vault.controller.js';
@@ -55,6 +61,7 @@ export interface AuthWiring {
   readonly vaultController?: VaultController | undefined;
   readonly contactsController?: ContactsController | undefined;
   readonly claimsController?: ClaimsController | undefined;
+  readonly releasesController?: ReleasesController | undefined;
 }
 
 export interface AppDependencies {
@@ -118,6 +125,7 @@ export function createApp(deps: AppDependencies): Express {
       vaultController,
       contactsController,
       claimsController,
+      releasesController,
     } = deps.authWiring;
 
     const authenticateFull = createAuthenticateMiddleware({ jwtService, sessionStore, clock });
@@ -204,11 +212,13 @@ export function createApp(deps: AppDependencies): Express {
       );
     }
     if (claimsController) {
+      apiV1.use('/me', createMeClaimsRouter({ controller: claimsController, authenticateFull }));
       apiV1.use(
         '/claims',
         createClaimsRouter({
           controller: claimsController,
           authenticateFull,
+          requireStepUp,
           claimSubmitLimiter: claimSubmitLimiter ?? authIpLimiter,
           uploadRateLimiter: uploadRateLimiter ?? authIpLimiter,
           maxUploadMb: deps.config.MAX_UPLOAD_MB,
@@ -217,6 +227,17 @@ export function createApp(deps: AppDependencies): Express {
       apiV1.use(
         '/verifier',
         createVerifierRouter({ controller: claimsController, authenticateFull, requireStepUp }),
+      );
+    }
+    if (releasesController) {
+      apiV1.use(
+        '/releases',
+        createReleasesRouter({
+          controller: releasesController,
+          authenticateFull,
+          requireStepUp,
+          revealRateLimiter: revealRateLimiter ?? authIpLimiter,
+        }),
       );
     }
   }

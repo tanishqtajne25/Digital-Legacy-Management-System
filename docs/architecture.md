@@ -1,6 +1,6 @@
-# Platform Architecture (Phases 0–7)
+# Platform Architecture (Phases 0–8)
 
-This document explains **what** was built across Phases 0–7 of the Secure Digital Legacy Management Platform, **why** key architectural and security decisions were made, and **how** the pieces fit together.
+This document explains **what** was built across Phases 0–8 of the Secure Digital Legacy Management Platform, **why** key architectural and security decisions were made, and **how** the pieces fit together.
 
 ---
 
@@ -151,6 +151,14 @@ sequenceDiagram
     API-->>Owner: Email: Waiting period started (can contest until deadline)
 ```
 
+### Phase 8: Policy Engine, Releases, Lifecycle Jobs & Legal Evidence
+
+- **What we did:** Added the pure policy engine ([policy-engine.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/domain/policy-engine.ts)), BullMQ repeatable release & expiry jobs + owner MFA presence hook ([release-lifecycle.job.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/jobs/release-lifecycle.job.ts)), PDF evidence-package generator ([pdf-generator.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/lib/evidence/pdf-generator.ts)), owner contest/revoke & `/me/claims-against-me` & `/claims/:id/evidence` endpoints, and the `releases` module ([releases.service.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/modules/releases/releases.service.ts)).
+- **Why & How:**
+  - **Time-bounded & staged releases (`evaluatePolicyEngine`, `isReleaseAccessible`):** Once a claim passes `waitingPeriodEndsAt`, each matching grant produces a snapshotted release window (`availableFrom = waitingPeriodEndsAt + delayDays`, optional `expiresAt = availableFrom + accessDays`). Release decryption (`/releases/:id/reveal` and `/releases/:id/files/:fileId`) unwraps the owner's `VK` only when `claimStatus === 'RELEASED'` and `isReleaseAccessible(release, now)` holds, under claimant `+StepUp` and `release.accessed` auditing.
+  - **Auto-contest & auto-revoke on owner full-MFA login:** Completing `POST /auth/login/mfa` invokes `handleOwnerMfaPresence` inside the login transaction so a living owner signing in immediately freezes `WAITING_PERIOD` claims to `CONTESTED` (alerting admins) and revokes active `INCAPACITY` releases (`REVOKED`), alongside explicit `+StepUp` `POST /claims/:id/contest` and `/revoke` endpoints.
+  - **Self-contained evidence PDF (`pdfkit`):** Release, expiry, contest, and revocation events persist an `EvidencePackage` PDF (claim summary, document SHA-256 hashes, verification trail, release windows, and hash-chained audit excerpt) with SHA-256 verification on download (`GET /claims/:id/evidence`).
+
 ---
 
 ## 5. Developer Playbook (What Every Developer Must Know)
@@ -296,4 +304,4 @@ npm run test:integration
 ## 6. Honest Scope & What Comes Next
 
 - **Current intentional v1 trade-offs:** Server-assisted envelope encryption (`KEK` in server environment), local filesystem storage behind `StorageService`, and an EICAR-capable stub behind `Scanner` are abstracted behind clean interfaces so KMS/S3/ClamAV adapters can replace them without changing domain logic.
-- **Not yet built:** Waiting-period expiry / owner contest / asset release & `EvidencePackage` generation (**Phase 8**), backend security hardening/evaluation (**Phase 9**), and the React frontend (**Phases 10–12**).
+- **Not yet built:** Backend security hardening, benchmarks & regression sweep (**Phase 9**), and the React frontend (**Phases 10–12**).

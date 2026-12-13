@@ -4,6 +4,7 @@ import { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import { RateLimiterRedis, type RateLimiterAbstract } from 'rate-limiter-flexible';
 import type { AppConfig } from './config/env.js';
+import { handleOwnerMfaPresence } from './jobs/release-lifecycle.job.js';
 import { PostgresAuditLogger, type AuditLogger } from './lib/audit/audit-logger.js';
 import { type Clock, SystemClock } from './lib/clock.js';
 import { EnvKeyWrapper, JwtService, type KeyWrapper } from './lib/crypto/index.js';
@@ -42,6 +43,9 @@ import type { ReadinessChecker } from './modules/health/health.routes.js';
 import { MfaController } from './modules/mfa/mfa.controller.js';
 import { MfaRepository } from './modules/mfa/mfa.repository.js';
 import { MfaService } from './modules/mfa/mfa.service.js';
+import { ReleasesController } from './modules/releases/releases.controller.js';
+import { ReleasesRepository } from './modules/releases/releases.repository.js';
+import { ReleasesService } from './modules/releases/releases.service.js';
 import { UsersController } from './modules/users/users.controller.js';
 import { UsersRepository } from './modules/users/users.repository.js';
 import { UsersService } from './modules/users/users.service.js';
@@ -78,6 +82,7 @@ export interface AppContainer {
   readonly vaultController: VaultController;
   readonly contactsController: ContactsController;
   readonly claimsController: ClaimsController;
+  readonly releasesController: ReleasesController;
   close(): Promise<void>;
 }
 
@@ -204,6 +209,17 @@ export function createContainer(
     clock,
     kekCurrentVersion: config.KEK_CURRENT_VERSION,
     refreshTokenTtlDays: config.REFRESH_TOKEN_TTL_DAYS,
+    onFullMfaLogin: async (tx, userId, email, now, meta) => {
+      await handleOwnerMfaPresence({
+        tx,
+        ownerUserId: userId,
+        ownerEmail: email,
+        now,
+        audit: auditLogger,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+    },
   });
   const authController = new AuthController(authService, config.REFRESH_TOKEN_TTL_DAYS);
 
@@ -287,6 +303,16 @@ export function createContainer(
   });
   const claimsController = new ClaimsController(claimsService);
 
+  const releasesRepo = new ReleasesRepository(prisma);
+  const releasesService = new ReleasesService({
+    repo: releasesRepo,
+    audit: auditLogger,
+    keyWrapper,
+    storage: storageService,
+    clock,
+  });
+  const releasesController = new ReleasesController(releasesService);
+
   return {
     config,
     logger,
@@ -316,6 +342,7 @@ export function createContainer(
     vaultController,
     contactsController,
     claimsController,
+    releasesController,
     async close(): Promise<void> {
       if (jobQueue) {
         await jobQueue.close();

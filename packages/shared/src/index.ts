@@ -47,3 +47,4 @@ export * from './phase4.js';
 export * from './phase5.js';
 export * from './phase6.js';
 export * from './phase7.js';
+export * from './phase8.js';

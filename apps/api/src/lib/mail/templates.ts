@@ -84,11 +84,43 @@ export function renderNotificationEmail(input: {
         text: `A claim against your account was approved by a verifier and entered the mandatory waiting period ending at ${endsAt}.\nSign in with MFA or use the contest action before that time to block release.\n`,
       };
     }
-    default: {
+    case 'CLAIM_CONTESTED': {
+      const claimId = typeof payload['claimId'] === 'string' ? payload['claimId'] : '';
+      const reason =
+        typeof payload['reason'] === 'string' ? payload['reason'] : 'Contested by owner';
       return {
         to: recipientEmail,
-        subject: `Notification: ${template}`,
-        text: `You have a new notification (${template}). Sign in to view details.`,
+        subject: 'Alert: Legacy claim has been contested and frozen',
+        text: `Claim ${claimId} has entered terminal CONTESTED status (${reason}). All pending releases are cancelled and administrators have been alerted.\n`,
+      };
+    }
+    case 'RELEASE_AVAILABLE': {
+      const claimId = typeof payload['claimId'] === 'string' ? payload['claimId'] : '';
+      const count =
+        typeof payload['releaseCount'] === 'number' ? String(payload['releaseCount']) : '0';
+      return {
+        to: recipientEmail,
+        subject: 'Digital legacy access is now available',
+        text: `Your approved claim (${claimId}) has completed the waiting period. ${count} designated asset release(s) are now available in your Releases view.\n`,
+      };
+    }
+    case 'RELEASE_REVOKED': {
+      const claimId = typeof payload['claimId'] === 'string' ? payload['claimId'] : '';
+      const reason =
+        typeof payload['reason'] === 'string' ? payload['reason'] : 'Revoked or expired';
+      return {
+        to: recipientEmail,
+        subject: 'Notice: Legacy release access has been revoked or ended',
+        text: `Access tied to claim ${claimId} is no longer active (${reason}).\n`,
+      };
+    }
+    default: {
+      const _exhaustive: never = template;
+      const name = String(_exhaustive);
+      return {
+        to: recipientEmail,
+        subject: `Notification: ${name}`,
+        text: `You have a new notification (${name}). Sign in to view details.`,
       };
     }
   }
