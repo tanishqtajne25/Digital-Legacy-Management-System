@@ -1,0 +1,159 @@
+# Platform Architecture (Phases 0–7)
+
+This document explains **what** was built across Phases 0–7 of the Secure Digital Legacy Management Platform, **why** key architectural and security decisions were made, and **how** the pieces fit together.
+
+---
+
+## 1. System Overview & Monorepo Structure
+
+The platform is built as a **modular monolith** in an npm workspaces monorepo so validation rules, TypeScript types, API handlers, and database invariants stay tightly aligned without distributed-service overhead.
+
+```text
+.
+├── apps/
+│   ├── api/                 # Express 5 REST API, BullMQ worker, Prisma + PostgreSQL 16
+│   └── web/                 # React + Vite workspace placeholder (built in Phases 10–12)
+├── packages/
+│   └── shared/              # Single source of truth for Zod schemas, DTOs, and ERROR_CODES
+├── docs/
+│   ├── PROGRESS.md          # Phase tracker, deviations, deferred items
+│   ├── api.md               # Human-readable endpoint reference (synced with OpenAPI 3.1)
+│   ├── architecture.md      # This document
+│   ├── threat-model.md      # STRIDE seed threat model (expanded in Phase 9)
+│   └── adr/                 # Architecture Decision Records (0001-stack, 0002-crypto-and-storage)
+└── docker-compose.yml       # Local PostgreSQL (dev & test), Redis, and Mailpit
+```
+
+### Why a Monorepo with `packages/shared`?
+
+- **No contract drift:** Request/response Zod schemas (`auth.ts`, `phase4.ts`, `phase5.ts`, `phase6.ts`, `phase7.ts`) and error codes (`common.ts`) live once in `@legacy/shared` and are reused by API validation, OpenAPI 3.1 generation, and later the React frontend.
+- **No circular workspace graphs:** Phase schema modules import only base primitives (`common.ts`) and earlier phase files, never `index.ts`.
+
+---
+
+## 2. Layered Backend Design & Dependency Injection
+
+Every backend module in `apps/api/src/` follows strict downward dependency flow:
+
+```mermaid
+flowchart LR
+    R[Routes + Middleware] --> C[Controller]
+    C --> S[Service]
+    S --> D[Pure Domain / AuthZ Policies]
+    S --> REPO[Repository]
+    REPO --> DB[(PostgreSQL 16)]
+    S --> INFRA[Crypto / Storage / Audit / Mail / Queue]
+    INFRA --> FS[(Encrypted Local Storage)]
+    INFRA --> REDIS[(Redis / BullMQ)]
+    INFRA --> SMTP[(Mailpit / SMTP)]
+```
+
+### Key Patterns Used
+
+- **Composition Root ([container.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/container.ts)):** The single module that instantiates `PrismaClient`, `Redis`, `RateLimiterRedis`, `EnvKeyWrapper`, `JwtService`, `PostgresAuditLogger`, `StorageService`, `DocumentVerifier` instances, BullMQ `Queue`, and all controllers. Services accept interfaces (e.g., `Clock`, `MailSender`, `StorageService`, `KeyWrapper`, `DocumentVerifier`, `ClaimJobEnqueuer`) rather than global singletons.
+- **Why this matters for security testing:** Integration tests inject `FakeClock`, `FakeMailSender`, offline `OcrDocumentVerifier`, and an in-memory `ClaimJobEnqueuer` into `createContainer`, testing real 15-minute account lockouts, 5-minute step-up expiration, and multi-day waiting periods deterministically in milliseconds without network access or `sleep()`.
+- **Pure Domain Core (`domain/`, `authz/`):** Business rules with no DB or HTTP dependencies — `canActAsClaimVerifier`, `isVerifiedEmailMatch`, `evaluateClaimTransition`, and `summarizeVerifications` — are covered by fast unit and property-based tests (`fast-check`).
+
+---
+
+## 3. Request Security Pipeline ([app.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/app.ts))
+
+Every HTTP request passes through an ordered defence-in-depth middleware chain before reaching a handler:
+
+1. **Headers & Caching:** `helmet` strict security headers + `Cache-Control: no-store` on authenticated/sensitive responses.
+2. **Correlation & Logging:** `requestIdMiddleware` attaches a UUID; `pino-http` logs structured metadata while redacting `authorization`, `cookie`, passwords, secrets, and tokens.
+3. **Global Throttling:** Redis-backed IP rate limiting (`200 req/min`, returning `429` with `Retry-After`).
+4. **Content-Type & Size Guards:** Enforces `application/json` (`415`) and a `100 KB` body limit (`413`), allowing `multipart/form-data` only on asset-file and claim-document upload endpoints.
+5. **Authentication & Authorisation (`authenticate`, `declareAccess`, `requireRole`, `requireStepUp`):**
+   - Access JWTs are verified (EdDSA) and cross-checked against the Redis/DB session so revocation is immediate.
+   - Pre-MFA tokens (`amr: ['pwd']`) are denied everywhere except MFA enrollment, logout, and refresh.
+   - **Deny-by-default routing:** Every mounted route must call `declareAccess(...)` or `requireRole(...)`; an automated router-walk integration test (`sec.authz.int.test.ts`) fails the build if any route lacks explicit access metadata.
+6. **Validation & Errors:** Request `params`, `query`, and `body` are parsed against strict Zod schemas (`.strict()` rejects unknown fields with `422`), and errors render as RFC 9457 `application/problem+json` without stack traces or internal details.
+
+---
+
+## 4. Phase-by-Phase Architecture Decisions (Phases 0–7)
+
+### Phase 0: Foundations and Guardrails
+
+- **What we did:** Initialised the npm workspaces TypeScript monorepo (`strict: true`, `exactOptionalPropertyTypes: true`), ESLint (`typescript-eslint` + `eslint-plugin-security`), Prettier, Husky + `lint-staged` + `commitlint`, Vitest (`unit` and `integration` projects), Docker Compose backing services, and seeded [threat-model.md](file:///C:/Users/HP/Desktop/Btech%20Project/docs/threat-model.md) + [0001-stack.md](file:///C:/Users/HP/Desktop/Btech%20Project/docs/adr/0001-stack.md).
+- **Why & How:** Catching unsafe patterns (`no-explicit-any`, `security/detect-object-injection`, raw SQL warnings), formatting drift, and non-conventional commits at commit time keeps security hygiene consistent as the codebase grows. Local Postgres (`db`) was mapped to host port `5434` (`db-test` on `5433` with `tmpfs`) to coexist cleanly with existing local PostgreSQL listeners on `5432`.
+
+### Phase 1: Database Schema & Least Privilege
+
+- **What we did:** Modelled 18 tables and 10 enums in [schema.prisma](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/prisma/schema.prisma) with a hand-augmented initial migration ([migration.sql](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/prisma/migrations/20261212000001_init/migration.sql)) and idempotent dev seed ([seed.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/prisma/seed.ts)).
+- **Why & How:** Application code can have bugs, so critical invariants are enforced in PostgreSQL itself:
+  - **Privilege separation:** `app_migrator` owns DDL migrations, while the running API uses `app_runtime` (DML-only, cannot `DROP`/`ALTER` or bypass triggers).
+  - **Database triggers & constraints:** `trg_asset_grants_same_owner` guarantees a release grant cannot link one owner's asset to another owner's contact; `trg_audit_append_only` blocks `UPDATE`/`DELETE` on `audit_log`; `uq_claims_one_open` partial unique index permits only one active claim per `(contact_id, trigger)`; `users_email_check` enforces lowercase normalized emails; `ON DELETE RESTRICT` prevents deleting contacts/grants tied to claims or releases.
+  - **Outbox pattern:** `notifications` stores pending emails inside the same DB transaction as state changes so emails are never lost or sent for rolled-back transactions.
+
+### Phase 2: API Skeleton & OpenAPI 3.1
+
+- **What we did:** Built Express 5 app wiring (`app.ts`), health endpoints (`/health/live`, `/health/ready`), RFC 9457 error handling (`errors.ts`), Redis rate limiting (`rate-limit.ts`), and automated OpenAPI 3.1 generation (`openapi.ts`) served only in non-production at `/api/docs`.
+- **Why & How:** Separating `createApp()` from `server.ts` lets `supertest` integration tests run against the exact production middleware stack without binding a network port.
+
+### Phase 3: Authentication, MFA & Session Management
+
+- **What we did:** Built `/auth/*` and `/me/mfa/*` endpoints with Argon2id hashing (`SEC-AUTH-01`), `zxcvbn` strength checks, mandatory TOTP enrollment (`otplib` + QR data URL), 10 single-use recovery codes, Ed25519 JWT access tokens (`10m` TTL), `__Host-refresh` httpOnly cookie rotation (`14d` TTL), and Mailpit/SMTP email outbox processing (`send-notifications.job.ts`).
+- **Why & How:**
+  - **Enumeration resistance:** `register` and `forgot-password` return `202` with generic messages regardless of account existence; failed logins behave uniformly.
+  - **Account lockout & reuse defence:** 5 failed logins lock the account for 15 minutes (`Clock`-driven); presenting a previously rotated refresh token revokes the entire session family (`SEC-SESS-03`).
+  - **Controlled MFA bootstrapping:** Users without MFA get a restricted `amr: ['pwd']` token valid only to enroll TOTP (`/me/mfa/setup`, `/me/mfa/enable`), preventing access to vault/claims until MFA is active.
+  - **Step-up MFA:** High-risk mutations require `sessions.mfa_at` within the last 5 minutes (`POST /auth/step-up`).
+
+### Phase 4: Authorisation, Users, Tamper-Evident Audit & Admin
+
+- **What we did:** Added RBAC + ABAC enforcement (`authorize.ts`, `policies.ts`), `/me` and `/me/sessions` management, `/audit` and `/admin/*` user/role/issuer endpoints, and `PostgresAuditLogger` (`audit-logger.ts`).
+- **Why & How:**
+  - **Hash-chained audit log:** Each audit write acquires a transaction-scoped PostgreSQL advisory lock (`pg_advisory_xact_lock`), reads the previous `row_hash`, and stores `SHA-256(prev_hash + canonical row payload)`. `/api/v1/admin/audit/verify` walks and verifies the full chain, detecting any out-of-band DB tampering.
+  - **Admin guardrails:** Admins cannot modify their own status or remove their own last `ADMIN` role; `VERIFIER`/`ADMIN` cannot disable MFA; trusted issuer public keys are validated as SPKI PEMs on registration.
+
+### Phase 5: Cryptography & Encrypted Vault
+
+- **What we did:** Implemented authenticated envelope encryption (`aes-gcm.ts`, `key-wrapper.ts`, `envelope.ts`), `/asset-categories` and `/assets` CRUD + `/reveal`, and encrypted attachment upload/download/delete (`/assets/:id/files/*`), documented in [0002-crypto-and-storage.md](file:///C:/Users/HP/Desktop/Btech%20Project/docs/adr/0002-crypto-and-storage.md).
+- **Why & How:**
+  - **Two-tier key hierarchy (`KEK -> VK -> DEK`):** When MFA is enabled, each user gets a random 32-byte Vault Key (`VK`) wrapped by environment-managed `KEK_V1`. Each asset secret and file gets a unique 32-byte Data Encryption Key (`DEK`) wrapped by the owner's `VK`. KEK rotation (`KeyWrapper.rewrap`) only re-wraps `user_keys` without re-encrypting every vault payload.
+  - **Cryptographic binding (AAD):** Every AES-256-GCM operation binds `purpose|ownerId|entityId` into Additional Authenticated Data, blocking ciphertext/DEK swapping across rows or users.
+  - **Upload hygiene & IDOR protection:** Files are validated by magic bytes (`file-type`), scanned via the pluggable `Scanner` interface (EICAR-detecting stub in v1), stored under random `<uuid>.bin` keys in `LocalStorageService`, and streamed with `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, and `Cache-Control: no-store`. Foreign asset IDs always return `404` to hide existence.
+
+### Phase 6: Contacts, Designations & Release Grants
+
+- **What we did:** Built `/contacts`, `/me/designations`, `/assets/:id/grants`, and `/grants/:id`, including self-designation rejection, verified-email matching (`isVerifiedEmailMatch`), owner-scoped `CONTACT_DESIGNATED` email notifications, and `+StepUp` protection on `DELETE /grants/:id`.
+- **Why & How:** Separating **who a contact is** (`contacts`) from **what they receive under which trigger** (`asset_grants`) enforces least privilege (`INCAPACITY` grants require bounded `accessDays`) while preventing designated claimants from seeing asset names or secrets beforehand (`GET /me/designations` reveals only designating owner info).
+
+### Phase 7: Claims, Verification Pipeline & Verifier Queue
+
+- **What we did:** Implemented claimant endpoints (`/claims/*`), verifier workflow endpoints (`/verifier/claims/*`), pure domain state machine ([claim-state-machine.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/domain/claim-state-machine.ts)), advisory scoring ([verification-scoring.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/domain/verification-scoring.ts)), `DocumentVerifier` adapters (`verifiers.ts`), and the BullMQ `verify-document` worker ([verify-document.job.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/api/src/jobs/verify-document.job.ts)).
+- **Why & How:**
+  - **Why claim docs use `KEK -> DEK` (`encryptWithKek`):** Asset secrets belong to an owner's `VK`, whereas claim evidence (e.g., death certificate) must be decrypted asynchronously by the BullMQ background worker and by any independent human `VERIFIER` without sharing a claimant's vault key. Using `purpose: 'claim_doc'`, `ownerId: claimId`, `entityId: docId` keeps evidence encrypted at rest with full AAD binding.
+  - **Automated checks are strictly advisory:** On submission (`SUBMITTED`), the `verify-document` worker runs `OcrDocumentVerifier` (`tesseract.js`), `QrDocumentVerifier` (`sharp` + `jsqr` + Ed25519/ECDSA-P256 verification against active `TrustedIssuer` SPKI keys), and `SignatureDocumentVerifier`, records `document_verifications`, checks `contentSha256` duplicates across claims, and moves the claim to `UNDER_REVIEW`. Automated checks never auto-approve claims.
+  - **Human verifier + Separation of Duties (SoD):** `canActAsClaimVerifier` requires `VERIFIER` role and explicitly rejects anyone holding `ADMIN`, the claim owner, or the claimant's email. Queue listings prioritise `UNDER_REVIEW`; owners viewing `/claims/:id` see status without claimant documents/verification details; `approve` and `reject` require fresh `+StepUp`. Approving snapshots the owner's `waitingPeriodDays` into `waitingPeriodEndsAt` and notifies both owner and claimant; 3 or more rejections against an owner raise a `claim.repeated_rejections_alert` audit entry.
+
+```mermaid
+sequenceDiagram
+    actor Claimant
+    participant API as Express API
+    participant DB as PostgreSQL
+    participant Queue as BullMQ Worker
+    actor Verifier
+    actor Owner
+
+    Claimant->>API: POST /claims (DRAFT) + POST /documents (KEK-encrypted)
+    Claimant->>API: POST /claims/:id/submit
+    API->>DB: Status -> SUBMITTED + outbox notification
+    API->>Queue: Enqueue verify-document job
+    API-->>Owner: Email: Claim submitted
+    Queue->>DB: Decrypt doc, run OCR / QR / Signature checks
+    Queue->>DB: Save document_verifications, Status -> UNDER_REVIEW
+    Verifier->>API: GET /verifier/claims/:id (SoD enforced)
+    Verifier->>API: POST /verifier/claims/:id/approve (+StepUp)
+    API->>DB: Record MANUAL PASS, snapshot waitingPeriodEndsAt, Status -> WAITING_PERIOD
+    API-->>Owner: Email: Waiting period started (can contest until deadline)
+```
+
+---
+
+## 5. Honest Scope & What Comes Next
+
+- **Current intentional v1 trade-offs:** Server-assisted envelope encryption (`KEK` in server environment), local filesystem storage behind `StorageService`, and an EICAR-capable stub behind `Scanner` are abstracted behind clean interfaces so KMS/S3/ClamAV adapters can replace them without changing domain logic.
+- **Not yet built:** Waiting-period expiry / owner contest / asset release & `EvidencePackage` generation (**Phase 8**), backend security hardening/evaluation (**Phase 9**), and the React frontend (**Phases 10–12**).
