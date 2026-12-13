@@ -155,8 +155,8 @@ export function StepUpDialog({
     try {
       await submitStepUpVerification({ code: code.trim() });
       setCode('');
-      onOpenChange(false);
       await onVerified();
+      onOpenChange(false);
     } catch (err: unknown) {
       setErrorMsg(
         err instanceof ApiError ? err.detail : 'Step-up verification failed. Please retry.',

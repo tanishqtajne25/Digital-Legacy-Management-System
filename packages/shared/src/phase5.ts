@@ -14,7 +14,7 @@ export const assetSecretPayloadSchema = z
       ),
   ])
   .refine(
-    (val) => Buffer.byteLength(JSON.stringify(val), 'utf8') <= 65_536,
+    (val) => new TextEncoder().encode(JSON.stringify(val)).byteLength <= 65_536,
     'Secret payload exceeds 64 KB limit',
   );
 

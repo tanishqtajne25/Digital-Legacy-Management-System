@@ -36,6 +36,7 @@ export function LoginPage(): ReactElement {
   const fromPath = (location.state as { from?: string } | null)?.from ?? '/dashboard';
 
   const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [useRecovery, setUseRecovery] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const credentialsForm = useForm({
@@ -45,7 +46,7 @@ export function LoginPage(): ReactElement {
 
   const mfaForm = useForm({
     resolver: zodResolver(loginMfaRequestSchema),
-    defaultValues: { mfaToken: '', code: '' },
+    defaultValues: { mfaToken: '' },
   });
 
   const onSubmitCredentials = async (values: LoginRequest): Promise<void> => {
@@ -172,17 +173,45 @@ export function LoginPage(): ReactElement {
             noValidate
           >
             <div className="space-y-1.5">
-              <Label htmlFor="login-mfa-code">Authenticator Code</Label>
-              <Input
-                id="login-mfa-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                placeholder="123456"
-                {...mfaForm.register('code')}
-              />
-              {mfaForm.formState.errors.code ? (
-                <p className="text-xs text-red-600">{mfaForm.formState.errors.code.message}</p>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="login-mfa-input">
+                  {useRecovery ? 'Single-Use Recovery Code' : 'Authenticator Code'}
+                </Label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUseRecovery((prev) => !prev);
+                    mfaForm.setValue('code', undefined);
+                    mfaForm.setValue('recoveryCode', undefined);
+                    setFormError(null);
+                  }}
+                  className="text-xs font-medium text-blue-600 hover:underline"
+                >
+                  {useRecovery ? 'Use authenticator code' : 'Use recovery code'}
+                </button>
+              </div>
+              {useRecovery ? (
+                <Input
+                  id="login-mfa-input"
+                  autoComplete="one-time-code"
+                  placeholder="ABCD-EFGH"
+                  {...mfaForm.register('recoveryCode')}
+                />
+              ) : (
+                <Input
+                  id="login-mfa-input"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="123456"
+                  {...mfaForm.register('code')}
+                />
+              )}
+              {mfaForm.formState.errors.code || mfaForm.formState.errors.recoveryCode ? (
+                <p className="text-xs text-red-600">
+                  {mfaForm.formState.errors.code?.message ??
+                    mfaForm.formState.errors.recoveryCode?.message}
+                </p>
               ) : null}
             </div>
 

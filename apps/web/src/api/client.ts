@@ -164,32 +164,21 @@ export async function silentRefresh(): Promise<string | null> {
 export interface ApiRequestOptions {
   readonly method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   readonly body?: unknown;
-  readonly includeCredentials?: boolean;
   readonly isCookieCsrfEndpoint?: boolean;
 }
 
-export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const method = options.method ?? 'GET';
+export interface PaginatedResult<T> {
+  readonly items: readonly T[];
+  readonly nextCursor?: string | undefined;
+}
 
+async function fetchWithAuthRetry(
+  path: string,
+  buildInit: (token: string | null) => RequestInit,
+): Promise<Response> {
   const execute = async (tokenOverride?: string | null): Promise<Response> => {
-    const headers = new Headers();
-    if (options.body !== undefined) {
-      headers.set('Content-Type', 'application/json');
-    }
     const token = tokenOverride !== undefined ? tokenOverride : inMemoryAccessToken;
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
-    }
-    if (options.isCookieCsrfEndpoint) {
-      headers.set('X-Requested-With', 'XMLHttpRequest');
-    }
-
-    return fetch(path, {
-      method,
-      credentials: 'include',
-      headers,
-      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-    });
+    return fetch(path, buildInit(token));
   };
 
   let response = await execute();
@@ -211,12 +200,85 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     throw await parseErrorResponse(response);
   }
 
+  return response;
+}
+
+function buildJsonInit(options: ApiRequestOptions, token: string | null): RequestInit {
+  const headers = new Headers();
+  if (options.body !== undefined) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  if (options.isCookieCsrfEndpoint) {
+    headers.set('X-Requested-With', 'XMLHttpRequest');
+  }
+
+  return {
+    method: options.method ?? 'GET',
+    credentials: 'include',
+    headers,
+    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+  };
+}
+
+export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const response = await fetchWithAuthRetry(path, (token) => buildJsonInit(options, token));
+
   if (response.status === 204) {
     return undefined as T;
   }
 
   const json = (await response.json()) as { data: T };
   return json.data;
+}
+
+export async function apiRequestPaginated<T>(path: string): Promise<PaginatedResult<T>> {
+  const response = await fetchWithAuthRetry(path, (token) => buildJsonInit({}, token));
+  const json = (await response.json()) as {
+    data: readonly T[];
+    meta?: { nextCursor?: string };
+  };
+  return {
+    items: json.data,
+    nextCursor: json.meta?.nextCursor,
+  };
+}
+
+export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
+  const response = await fetchWithAuthRetry(path, (token) => {
+    const headers = new Headers();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+    return {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: formData,
+    };
+  });
+
+  const json = (await response.json()) as { data: T };
+  return json.data;
+}
+
+export async function apiDownloadBlob(path: string, fallbackFilename: string): Promise<void> {
+  const response = await fetchWithAuthRetry(path, (token) => buildJsonInit({}, token));
+  const blob = await response.blob();
+  const disposition = response.headers.get('content-disposition');
+  const match = disposition ? /filename="([^"]+)"/i.exec(disposition) : null;
+  const filename = match?.[1] ?? fallbackFilename;
+
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function fetchCurrentUser(): Promise<CurrentUserProfile> {

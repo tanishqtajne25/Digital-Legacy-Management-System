@@ -1,6 +1,6 @@
-# Platform Architecture (Phases 0–10)
+# Platform Architecture (Phases 0–11)
 
-This document explains **what** was built across Phases 0–10 of the Secure Digital Legacy Management Platform, **why** key architectural and security decisions were made, and **how** the pieces fit together.
+This document explains **what** was built across Phases 0–11 of the Secure Digital Legacy Management Platform, **why** key architectural and security decisions were made, and **how** the pieces fit together.
 
 ---
 
@@ -171,6 +171,13 @@ sequenceDiagram
   - **Zero browser-storage tokens (`SEC-WEB-01`, `SEC-SESS-03`):** Access tokens stay exclusively in JS module memory in `client.ts`; reloads bootstrap via single-flight `silentRefresh()` (`POST /api/v1/auth/refresh` with `credentials: 'include'` and `X-Requested-With: XMLHttpRequest`), and `STEP_UP_REQUIRED` errors are intentionally excluded from refresh retries so callers can trigger `StepUpDialog`.
   - **Shared contract & CSP hygiene (`SEC-WEB-02`):** Forms validate with `@legacy/shared` schemas, map RFC 9457 `errors` into RHF fields via `applyProblemErrors`, Vite sets `sourcemap: false` with `/api` proxy (`changeOrigin: false` preserving `WEB_ORIGIN`), and [index.html](file:///C:/Users/HP/Desktop/Btech%20Project/apps/web/index.html) keeps zero inline scripts or external font CDN requests.
 
+### Phase 11: Frontend Feature Workflows (`apps/web/src/features/*`)
+
+- **What we did:** Implemented all public auth, pre-MFA enrollment, owner, claimant, verifier, and admin workflows behind feature public entrypoints (`features/<name>/index.ts`), global `StepUpProvider` ([step-up-context.tsx](file:///C:/Users/HP/Desktop/Btech%20Project/apps/web/src/app/step-up-context.tsx)), shared widgets (`ClaimTimeline`, `SecretMaskViewer`, `DataTable`, status badges), extended multipart/blob API helpers in [client.ts](file:///C:/Users/HP/Desktop/Btech%20Project/apps/web/src/api/client.ts), browser-safe UTF-8 byte-length validation in [phase5.ts](file:///C:/Users/HP/Desktop/Btech%20Project/packages/shared/src/phase5.ts), and `SEC-WEB-04..06` tests ([phase11.test.tsx](file:///C:/Users/HP/Desktop/Btech%20Project/apps/web/src/phase11.test.tsx)).
+- **Why & How:**
+  - **Secret handling (`SEC-WEB-04`):** Owner asset reveals and claimant release reveals use `gcTime: 0` mutations, mask values by default inside `SecretMaskViewer`, auto-hide after 30 seconds, and auto-clear clipboard copies via `copyWithAutoClear` after 30 seconds.
+  - **Transparent Step-Up UX (`SEC-AUTH-07`):** `StepUpProvider` intercepts `STEP_UP_REQUIRED` errors globally across destructive and decryption flows (reveal, file downloads, grant deletion, password/MFA/policy changes, contest/revoke, verifier approve/reject, admin user/issuer edits), prompts `StepUpDialog` for a fresh TOTP code, and retries cleanly without duplicating dialog plumbing per page.
+
 ---
 
 ## 5. Developer Playbook (What Every Developer Must Know)
@@ -316,4 +323,4 @@ npm run test:integration
 ## 6. Honest Scope & What Comes Next
 
 - **Current intentional v1 trade-offs:** Server-assisted envelope encryption (`KEK` in server environment), local filesystem storage behind `StorageService`, and an EICAR-capable stub behind `Scanner` are abstracted behind clean interfaces so KMS/S3/ClamAV adapters can replace them without changing domain logic.
-- **Not yet built:** Role feature pages (`apps/web`, **Phase 11**), Playwright E2E, production reverse-proxy/TLS Dockerfiles, OWASP ZAP baseline + Trivy scan, and backup restore drill (**Phase 12**).
+- **Not yet built:** Playwright E2E, production reverse-proxy/TLS Dockerfiles, OWASP ZAP baseline + Trivy scan, and backup restore drill (**Phase 12**).

@@ -5,6 +5,7 @@ import { RouterProvider } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { AuthProvider } from './app/auth-context.js';
 import { ErrorBoundary } from './app/error-boundary.js';
+import { StepUpProvider } from './app/step-up-context.js';
 import { router } from './app/router.js';
 import './styles/index.css';
 
@@ -27,8 +28,10 @@ createRoot(rootElement).render(
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <RouterProvider router={router} />
-          <Toaster position="top-right" richColors closeButton />
+          <StepUpProvider>
+            <RouterProvider router={router} />
+            <Toaster position="top-right" richColors closeButton />
+          </StepUpProvider>
         </AuthProvider>
       </QueryClientProvider>
     </ErrorBoundary>

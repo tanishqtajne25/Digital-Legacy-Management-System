@@ -85,6 +85,7 @@ export function AppShellLayout(): ReactElement {
   const { user, mfaCompleted, logout } = useAuth();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [headerSearch, setHeaderSearch] = useState('');
 
   const visibleRoleNav = ROLE_NAV.filter(
     (item) => !item.roles || (user ? item.roles.some((r) => user.roles.includes(r)) : false),
@@ -230,19 +231,27 @@ export function AppShellLayout(): ReactElement {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div className="relative hidden w-72 sm:block">
+            <form
+              className="relative hidden w-72 sm:block"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const q = headerSearch.trim();
+                void navigate(q ? `/vault?q=${encodeURIComponent(q)}` : '/vault');
+              }}
+            >
               <Search
                 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
                 aria-hidden="true"
               />
               <input
                 type="search"
-                aria-label="Search platform"
-                placeholder="Search assets, contacts, claims..."
-                readOnly
-                className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pr-3 pl-9 text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none"
+                aria-label="Search vault assets"
+                placeholder="Search encrypted vault..."
+                value={headerSearch}
+                onChange={(e) => setHeaderSearch(e.target.value)}
+                className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pr-3 pl-9 text-sm text-slate-700 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
-            </div>
+            </form>
           </div>
 
           <div className="flex items-center gap-3">
