@@ -29,7 +29,6 @@ import { AuthError, BadRequestError, ValidationError } from '../../lib/errors.js
 import type { AuthContext, SessionStore } from '../../middleware/authenticate.js';
 import type { AuthRepository } from './auth.repository.js';
 
-const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
 const MFA_TOKEN_TTL_SEC = 5 * 60;
 const MAX_FAILED_LOGINS = 5;
@@ -105,32 +104,30 @@ export class AuthService {
   }
 
   private async handleFailedPasswordAttempt(
-    user: { readonly id: string; readonly email: string; readonly failedLoginCount: number },
+    user: { readonly id: string; readonly email: string },
     now: Date,
     meta: RequestMeta,
   ): Promise<never> {
-    const nextCount = user.failedLoginCount + 1;
-    const shouldLock = nextCount >= MAX_FAILED_LOGINS;
-    const lockedUntil = shouldLock ? new Date(now.getTime() + LOCKOUT_DURATION_MS) : null;
+    const lockUntil = new Date(now.getTime() + LOCKOUT_DURATION_MS);
 
     await this.deps.repo.runInTransaction(async (tx) => {
-      await this.deps.repo.recordFailedLogin(tx, {
+      const outcome = await this.deps.repo.recordFailedLoginAttempt(tx, {
         userId: user.id,
-        failedLoginCount: shouldLock ? 0 : nextCount,
-        lockedUntil,
+        maxFailedLogins: MAX_FAILED_LOGINS,
+        lockedUntil: lockUntil,
       });
 
       await this.deps.audit.record(tx, {
         actorUserId: user.id,
-        action: shouldLock ? 'auth.lockout' : 'auth.login.failure',
+        action: outcome.locked ? 'auth.lockout' : 'auth.login.failure',
         entityType: 'user',
         entityId: user.id,
         ip: meta.ip,
         userAgent: meta.userAgent,
-        metadata: { failedAttempts: nextCount },
+        metadata: { failedAttempts: outcome.failedAttempts },
       });
 
-      if (shouldLock) {
+      if (outcome.locked) {
         await this.deps.repo.enqueueNotification(tx, {
           recipientEmail: user.email,
           template: 'SECURITY_ALERT',
@@ -304,12 +301,10 @@ export class AuthService {
     if (existing) {
       // Constant work to mitigate user-enumeration timing (SEC-AUTH-05).
       await hashPassword(input.password);
-      return { message: 'If the email is eligible, a verification link has been sent.' };
+      return { message: 'Account created. You can sign in now.' };
     }
 
     const passwordHash = await hashPassword(input.password);
-    const verifyToken = generateOpaqueToken();
-    const expiresAt = new Date(now.getTime() + EMAIL_VERIFY_TTL_MS);
 
     await this.deps.repo.runInTransaction(async (tx) => {
       const user = await this.deps.repo.createUserWithRole(tx, {
@@ -317,20 +312,7 @@ export class AuthService {
         passwordHash,
         fullName: input.fullName,
         phone: input.phone,
-      });
-
-      await this.deps.repo.replaceOneTimeToken(tx, {
-        userId: user.id,
-        purpose: 'EMAIL_VERIFY',
-        tokenHash: verifyToken.hash,
-        expiresAt,
-        now,
-      });
-
-      await this.deps.repo.enqueueNotification(tx, {
-        recipientEmail: user.email,
-        template: 'EMAIL_VERIFY',
-        payload: { token: verifyToken.raw },
+        emailVerifiedAt: now,
       });
 
       await this.deps.audit.record(tx, {
@@ -343,7 +325,7 @@ export class AuthService {
       });
     });
 
-    return { message: 'If the email is eligible, a verification link has been sent.' };
+    return { message: 'Account created. You can sign in now.' };
   }
 
   public async verifyEmail(
@@ -475,12 +457,6 @@ export class AuthService {
         refreshExpiresAt,
       });
 
-      await this.deps.repo.enqueueNotification(tx, {
-        recipientEmail: user.email,
-        template: 'NEW_LOGIN',
-        payload: { ip: meta.ip ?? 'unknown' },
-      });
-
       await this.deps.audit.record(tx, {
         actorUserId: user.id,
         action: 'auth.login.success',
@@ -575,7 +551,8 @@ export class AuthService {
       throw new AuthError('Refresh token reuse detected; session revoked');
     }
 
-    const amr: readonly AuthMethodRef[] = token.sessionMfaAt ? ['pwd', 'mfa'] : ['pwd'];
+    const amr: readonly AuthMethodRef[] =
+      token.sessionMfaAt && token.userMfaEnabledAt ? ['pwd', 'mfa'] : ['pwd'];
     const accessToken = await this.deps.jwtService.signAccessToken({
       userId: token.userId,
       sessionId: token.sessionId,

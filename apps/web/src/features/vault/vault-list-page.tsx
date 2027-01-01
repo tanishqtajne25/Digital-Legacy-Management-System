@@ -1,5 +1,5 @@
 import { Lock, Plus, Search, ShieldAlert } from 'lucide-react';
-import { type ReactElement, useMemo, useState } from 'react';
+import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '../../components/ui/button.js';
 import {
@@ -18,8 +18,13 @@ import { useAssetCategories, useAssets } from './hooks.js';
 
 export function VaultListPage(): ReactElement {
   const [searchParams] = useSearchParams();
+  const queryParam = searchParams.get('q') ?? '';
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | 'ALL'>('ALL');
-  const [searchTerm, setSearchTerm] = useState(searchParams.get('q') ?? '');
+  const [searchTerm, setSearchTerm] = useState(queryParam);
+
+  useEffect(() => {
+    setSearchTerm(queryParam);
+  }, [queryParam]);
 
   const categoriesQuery = useAssetCategories();
   const assetsQuery = useAssets();

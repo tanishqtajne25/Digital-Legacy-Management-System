@@ -8,18 +8,6 @@ import { buildSignedQrCanonicalPayload } from '../../apps/api/src/lib/verificati
 const CONTROL_URL = 'http://127.0.0.1:3101';
 const STRONG_PASS = 'CorrectHorse#BatteryStaple!942';
 
-interface CapturedEmail {
-  readonly to: string;
-  readonly subject: string;
-  readonly text: string;
-}
-
-async function fetchCapturedEmails(): Promise<readonly CapturedEmail[]> {
-  const res = await fetch(`${CONTROL_URL}/emails`);
-  const body = (await res.json()) as { emails: readonly CapturedEmail[] };
-  return body.emails;
-}
-
 async function runWorkerJobs(): Promise<void> {
   const res = await fetch(`${CONTROL_URL}/jobs/run`, { method: 'POST' });
   expect(res.ok).toBe(true);
@@ -44,20 +32,6 @@ async function fastForwardClaimWait(claimId: string): Promise<void> {
   expect(res.ok).toBe(true);
 }
 
-function extractTokenForEmail(emails: readonly CapturedEmail[], recipient: string): string {
-  const matching = [...emails]
-    .reverse()
-    .find((m) => m.to.toLowerCase() === recipient.toLowerCase());
-  if (!matching) {
-    throw new Error(`No email captured for ${recipient}`);
-  }
-  const match = /token=([A-Za-z0-9_-]+)/.exec(matching.text);
-  if (!match?.[1]) {
-    throw new Error(`No verification token found in email for ${recipient}: ${matching.text}`);
-  }
-  return decodeURIComponent(match[1]);
-}
-
 function extractTotpSecret(otpauthUri: string): string {
   const url = new URL(otpauthUri);
   const secret = url.searchParams.get('secret');
@@ -76,7 +50,7 @@ async function assertAccessible(page: Page, label: string): Promise<void> {
   expect(severe, `Serious/critical a11y issues on ${label}: ${JSON.stringify(severe)}`).toEqual([]);
 }
 
-async function registerVerifyAndEnrollMfa(
+async function registerAndEnrollMfa(
   page: Page,
   user: { readonly fullName: string; readonly email: string },
 ): Promise<string> {
@@ -85,13 +59,7 @@ async function registerVerifyAndEnrollMfa(
   await page.getByLabel('Email Address').fill(user.email);
   await page.getByLabel(/^Password$/).fill(STRONG_PASS);
   await page.getByRole('button', { name: 'Create Account' }).click();
-  await expect(page.getByText(/Check your email/i)).toBeVisible();
-
-  await runWorkerJobs();
-  const token = extractTokenForEmail(await fetchCapturedEmails(), user.email);
-
-  await page.goto(`/verify-email?token=${encodeURIComponent(token)}`);
-  await expect(page.getByText('Email Verified', { exact: true })).toBeVisible();
+  await expect(page.getByText('Account created', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Proceed to Sign In' }).click();
 
   await page.getByLabel('Email Address').fill(user.email);
@@ -195,7 +163,7 @@ test('Death & Incapacity full cross-role flows with axe accessibility checks (SE
   await assertAccessible(page, '/forgot-password');
 
   // 2. Register & enroll Admin, grant ADMIN role, register Ed25519 issuer in UI
-  const adminSecret = await registerVerifyAndEnrollMfa(page, {
+  const adminSecret = await registerAndEnrollMfa(page, {
     fullName: 'E2E Admin',
     email: adminEmail,
   });
@@ -226,7 +194,7 @@ test('Death & Incapacity full cross-role flows with axe accessibility checks (SE
   await signOut(page);
 
   // 3. Register Verifier & grant VERIFIER role
-  const verifierSecret = await registerVerifyAndEnrollMfa(page, {
+  const verifierSecret = await registerAndEnrollMfa(page, {
     fullName: 'E2E Verifier',
     email: verifierEmail,
   });
@@ -234,20 +202,20 @@ test('Death & Incapacity full cross-role flows with axe accessibility checks (SE
   await signOut(page);
 
   // 4. Register Beneficiary & Guardian
-  const beneficiarySecret = await registerVerifyAndEnrollMfa(page, {
+  const beneficiarySecret = await registerAndEnrollMfa(page, {
     fullName: 'E2E Beneficiary',
     email: beneficiaryEmail,
   });
   await signOut(page);
 
-  const guardianSecret = await registerVerifyAndEnrollMfa(page, {
+  const guardianSecret = await registerAndEnrollMfa(page, {
     fullName: 'E2E Guardian',
     email: guardianEmail,
   });
   await signOut(page);
 
   // 5. Register Owner -> Dashboard + Reload cookie persistence + Zero storage tokens (SEC-WEB-01)
-  const ownerSecret = await registerVerifyAndEnrollMfa(page, {
+  const ownerSecret = await registerAndEnrollMfa(page, {
     fullName: ownerName,
     email: ownerEmail,
   });

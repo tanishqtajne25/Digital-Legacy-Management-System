@@ -23,6 +23,7 @@ if (existsSync(rootEnvPath)) {
 
 async function main(): Promise<void> {
   const storageDir = path.join(os.tmpdir(), `legacy-e2e-${randomUUID()}`);
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- isolated temp dir created under os.tmpdir()
   await mkdir(storageDir, { recursive: true });
 
   const { privateKey, publicKey } = generateKeyPairSync('ed25519', {

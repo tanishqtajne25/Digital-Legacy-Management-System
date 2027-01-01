@@ -13,7 +13,6 @@ export default tseslint.config(
       'eslint.config.mjs',
       'vitest.config.ts',
       'prettier.config.mjs',
-      'commitlint.config.mjs',
       'apps/web/vite.config.ts',
       'playwright.config.ts',
     ],

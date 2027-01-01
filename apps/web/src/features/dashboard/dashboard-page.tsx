@@ -22,6 +22,14 @@ import { useContacts } from '../contacts/index.js';
 import { useAssets } from '../vault/index.js';
 
 const CHART_COLORS = ['#2563eb', '#0ea5e9', '#6366f1', '#10b981', '#f59e0b', '#ec4899'];
+const CHART_DOT_CLASSES = [
+  'bg-blue-600',
+  'bg-sky-500',
+  'bg-indigo-500',
+  'bg-emerald-500',
+  'bg-amber-500',
+  'bg-pink-500',
+];
 
 export function DashboardPage(): ReactElement {
   const { user } = useAuth();
@@ -194,8 +202,7 @@ export function DashboardPage(): ReactElement {
                       <li key={entry.name} className="flex items-center justify-between">
                         <span className="flex items-center gap-2 text-slate-700">
                           <span
-                            className="h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: CHART_COLORS[idx % CHART_COLORS.length] }}
+                            className={`h-2.5 w-2.5 rounded-full ${CHART_DOT_CLASSES[idx % CHART_DOT_CLASSES.length] ?? 'bg-blue-600'}`}
                           />
                           {entry.name}
                         </span>
@@ -239,7 +246,7 @@ export function DashboardPage(): ReactElement {
                     <p className="text-[11px] text-slate-600">{c.relationship.replace('_', ' ')}</p>
                   </div>
                 </div>
-                <Badge variant="success">Verified</Badge>
+                <Badge variant="success">Designated</Badge>
               </div>
             ))}
             {contacts.length === 0 ? (

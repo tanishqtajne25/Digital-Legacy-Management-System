@@ -4,7 +4,7 @@ import {
   createContactRequestSchema,
   relationshipKindSchema,
 } from '@legacy/shared';
-import { Plus, Trash2, UserCheck, Users } from 'lucide-react';
+import { Pencil, Plus, Trash2, UserCheck, Users } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -26,14 +26,22 @@ import {
   Spinner,
 } from '../../components/ui/primitives.js';
 import { getInitials } from '../../lib/utils.js';
-import { useContacts, useCreateContact, useDeleteContact } from './hooks.js';
+import {
+  type ContactDto,
+  useContacts,
+  useCreateContact,
+  useDeleteContact,
+  useUpdateContact,
+} from './hooks.js';
 
 export function ContactsPage(): ReactElement {
   const contactsQuery = useContacts();
   const createContact = useCreateContact();
+  const updateContact = useUpdateContact();
   const deleteContact = useDeleteContact();
 
   const [formError, setFormError] = useState<string | null>(null);
+  const [editingContact, setEditingContact] = useState<ContactDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{
     readonly id: string;
     readonly fullName: string;
@@ -44,14 +52,25 @@ export function ContactsPage(): ReactElement {
     defaultValues: { fullName: '', email: '', relationship: 'SPOUSE' as const },
   });
 
-  const onCreate = async (values: CreateContactRequest): Promise<void> => {
+  const resetForm = (): void => {
+    setEditingContact(null);
+    setFormError(null);
+    form.reset({ fullName: '', email: '', relationship: 'SPOUSE' });
+  };
+
+  const onSave = async (values: CreateContactRequest): Promise<void> => {
     setFormError(null);
     try {
-      await createContact.mutateAsync(values);
-      form.reset({ fullName: '', email: '', relationship: 'SPOUSE' });
-      toast.success('Designated contact added and notified.');
+      if (editingContact) {
+        await updateContact.mutateAsync({ id: editingContact.id, body: values });
+        toast.success('Designated contact updated.');
+      } else {
+        await createContact.mutateAsync(values);
+        toast.success('Designated contact added and notified.');
+      }
+      resetForm();
     } catch (err: unknown) {
-      setFormError(err instanceof ApiError ? err.detail : 'Failed to create contact.');
+      setFormError(err instanceof ApiError ? err.detail : 'Failed to save contact.');
     }
   };
 
@@ -80,16 +99,22 @@ export function ContactsPage(): ReactElement {
         <Card className="lg:col-span-1">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Plus className="h-4 w-4 text-blue-600" aria-hidden="true" />
-              Add Designated Contact
+              {editingContact ? (
+                <Pencil className="h-4 w-4 text-blue-600" aria-hidden="true" />
+              ) : (
+                <Plus className="h-4 w-4 text-blue-600" aria-hidden="true" />
+              )}
+              {editingContact ? 'Edit Designated Contact' : 'Add Designated Contact'}
             </CardTitle>
             <CardDescription>
-              They will receive an email notice when designated (no asset secrets are shared).
+              {editingContact
+                ? `Updating ${editingContact.fullName}.`
+                : 'They will receive an email notice when designated (no asset secrets are shared).'}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form
-              onSubmit={(e) => void form.handleSubmit(onCreate)(e)}
+              onSubmit={(e) => void form.handleSubmit(onSave)(e)}
               className="space-y-4"
               noValidate
             >
@@ -127,9 +152,24 @@ export function ContactsPage(): ReactElement {
                 </Select>
               </div>
 
-              <Button type="submit" className="w-full" disabled={createContact.isPending}>
-                {createContact.isPending ? 'Saving...' : 'Add Contact'}
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  type="submit"
+                  className="flex-1"
+                  disabled={createContact.isPending || updateContact.isPending}
+                >
+                  {createContact.isPending || updateContact.isPending
+                    ? 'Saving...'
+                    : editingContact
+                      ? 'Save Changes'
+                      : 'Add Contact'}
+                </Button>
+                {editingContact ? (
+                  <Button type="button" variant="outline" onClick={resetForm}>
+                    Cancel
+                  </Button>
+                ) : null}
+              </div>
             </form>
           </CardContent>
         </Card>
@@ -180,6 +220,23 @@ export function ContactsPage(): ReactElement {
                         <UserCheck className="h-3 w-3" aria-hidden="true" />
                         Designated
                       </Badge>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Edit ${contact.fullName}`}
+                        onClick={() => {
+                          setEditingContact(contact);
+                          setFormError(null);
+                          form.reset({
+                            fullName: contact.fullName,
+                            email: contact.email,
+                            relationship: contact.relationship,
+                          });
+                        }}
+                      >
+                        <Pencil className="h-4 w-4 text-slate-600" aria-hidden="true" />
+                      </Button>
                       <Button
                         type="button"
                         variant="ghost"

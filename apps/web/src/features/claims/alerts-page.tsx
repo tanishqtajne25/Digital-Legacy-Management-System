@@ -97,7 +97,8 @@ export function AlertsPage(): ReactElement {
               claim.status === 'RELEASED' ||
               claim.status === 'CONTESTED' ||
               claim.status === 'EXPIRED' ||
-              claim.status === 'REVOKED';
+              claim.status === 'REVOKED' ||
+              claim.status === 'REJECTED';
 
             return (
               <Card key={claim.id} className={canContest ? 'border-amber-300' : undefined}>
@@ -181,7 +182,15 @@ export function AlertsPage(): ReactElement {
                           type="button"
                           variant="outline"
                           size="sm"
-                          onClick={() => void downloadEvidence.mutateAsync(claim.id)}
+                          onClick={() =>
+                            void downloadEvidence
+                              .mutateAsync(claim.id)
+                              .catch((err: unknown) =>
+                                toast.error(
+                                  err instanceof ApiError ? err.detail : 'Evidence unavailable.',
+                                ),
+                              )
+                          }
                         >
                           <Download className="h-3.5 w-3.5" aria-hidden="true" />
                           Download Evidence PDF

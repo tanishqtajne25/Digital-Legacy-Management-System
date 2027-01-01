@@ -6,7 +6,7 @@ Ignore references to subagents and hooks.
 
 - One phase at a time. Never build ahead (YAGNI). State is in docs/PROGRESS.md.
 - Follow SOLID, DRY, KISS, YAGNI (Section 3). Security beats KISS when they conflict.
-- Run `npm run verify` before finishing any task. Conventional commits. No secrets in git.
+- Run `npm run verify` before finishing any task. Any commit message format is allowed. No secrets in git.
 - Never invent cryptography. Use only apps/api/src/lib/crypto. Never log secrets.
 - Synthetic data only. Never real personal data or real credentials.
 - Ask before: schema changes, crypto or auth changes, new dependencies, spec deviations.

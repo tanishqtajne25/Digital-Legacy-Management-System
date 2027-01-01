@@ -104,8 +104,30 @@ export class MfaRepository {
     });
   }
 
-  public async deleteMfaForUser(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+  public async deleteMfaForUser(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    now: Date,
+    currentSessionId: string,
+  ): Promise<readonly string[]> {
     await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
     await tx.userMfa.deleteMany({ where: { userId } });
+
+    const activeSessions = await tx.session.findMany({
+      where: { userId, revokedAt: null },
+      select: { id: true },
+    });
+    const sessionIds = activeSessions.map((s) => s.id);
+    if (sessionIds.length > 0) {
+      await tx.session.updateMany({
+        where: { id: { in: sessionIds } },
+        data: { mfaAt: null },
+      });
+      await tx.session.updateMany({
+        where: { id: { in: sessionIds, not: currentSessionId }, revokedAt: null },
+        data: { revokedAt: now },
+      });
+    }
+    return sessionIds;
   }
 }

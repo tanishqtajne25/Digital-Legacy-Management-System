@@ -1,10 +1,11 @@
+import { ERROR_CODES } from '@legacy/shared';
 import type { VerifierQueueQuery } from '@legacy/shared';
 import { canActAsClaimVerifier } from '../../authz/policies.js';
 import { summarizeVerifications } from '../../domain/verification-scoring.js';
 import type { AuditLogger } from '../../lib/audit/audit-logger.js';
 import type { Clock } from '../../lib/clock.js';
 import { type KeyWrapper, decryptWithKek } from '../../lib/crypto/index.js';
-import { ForbiddenError, NotFoundError } from '../../lib/errors.js';
+import { AppError, ForbiddenError, NotFoundError } from '../../lib/errors.js';
 import type { StorageService } from '../../lib/storage/storage-service.js';
 import type { AuthContext } from '../../middleware/authenticate.js';
 import type { RequestMeta } from '../auth/auth.service.js';
@@ -170,16 +171,24 @@ export class VerifierClaimsService {
     const docIds = await this.deps.repo.listDocumentIds(claimId);
 
     await this.deps.repo.runInTransaction(async (tx) => {
-      await this.deps.repo.recordManualVerifications(tx, docIds, auth.userId, 'PASS', {
-        decision: 'APPROVED',
-        ...(decisionNote ? { note: decisionNote } : {}),
-      });
-      await this.deps.repo.updateClaimStatus(tx, claimId, {
+      const updated = await this.deps.repo.updateClaimStatus(tx, claimId, claim.status, {
         status: nextStatus,
         decidedBy: auth.userId,
         decidedAt: now,
         decisionNote: decisionNote ?? 'Approved by verifier',
         waitingPeriodEndsAt,
+      });
+      if (!updated) {
+        throw new AppError({
+          status: 409,
+          title: 'Conflict',
+          code: ERROR_CODES.CLAIM_INVALID_TRANSITION,
+          detail: 'Claim status changed concurrently; please refresh and retry',
+        });
+      }
+      await this.deps.repo.recordManualVerifications(tx, docIds, auth.userId, 'PASS', {
+        decision: 'APPROVED',
+        ...(decisionNote ? { note: decisionNote } : {}),
       });
       await this.deps.repo.enqueueNotification(tx, {
         recipientEmail: claim.ownerEmail,
@@ -222,15 +231,23 @@ export class VerifierClaimsService {
     const priorRejections = await this.deps.repo.countRejectedClaimsAgainstOwner(claim.ownerId);
 
     await this.deps.repo.runInTransaction(async (tx) => {
-      await this.deps.repo.recordManualVerifications(tx, docIds, auth.userId, 'FAIL', {
-        decision: 'REJECTED',
-        reason: decisionNote,
-      });
-      await this.deps.repo.updateClaimStatus(tx, claimId, {
+      const updated = await this.deps.repo.updateClaimStatus(tx, claimId, claim.status, {
         status: nextStatus,
         decidedBy: auth.userId,
         decidedAt: now,
         decisionNote,
+      });
+      if (!updated) {
+        throw new AppError({
+          status: 409,
+          title: 'Conflict',
+          code: ERROR_CODES.CLAIM_INVALID_TRANSITION,
+          detail: 'Claim status changed concurrently; please refresh and retry',
+        });
+      }
+      await this.deps.repo.recordManualVerifications(tx, docIds, auth.userId, 'FAIL', {
+        decision: 'REJECTED',
+        reason: decisionNote,
       });
       await this.deps.repo.enqueueNotification(tx, {
         recipientEmail: claim.contactEmail,
@@ -280,12 +297,20 @@ export class VerifierClaimsService {
     const now = this.deps.clock.now();
 
     await this.deps.repo.runInTransaction(async (tx) => {
-      await this.deps.repo.updateClaimStatus(tx, claimId, {
+      const updated = await this.deps.repo.updateClaimStatus(tx, claimId, claim.status, {
         status: nextStatus,
         decidedBy: auth.userId,
         decidedAt: now,
         decisionNote,
       });
+      if (!updated) {
+        throw new AppError({
+          status: 409,
+          title: 'Conflict',
+          code: ERROR_CODES.CLAIM_INVALID_TRANSITION,
+          detail: 'Claim status changed concurrently; please refresh and retry',
+        });
+      }
       await this.deps.repo.enqueueNotification(tx, {
         recipientEmail: claim.contactEmail,
         template: 'CLAIM_UPDATE_CLAIMANT',

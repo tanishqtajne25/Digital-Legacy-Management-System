@@ -272,6 +272,18 @@ export class ClaimsService {
 
     try {
       return await this.deps.repo.runInTransaction(async (tx) => {
+        const currentStatus = await this.deps.repo.findClaimStatusTx(tx, claimId);
+        if (!currentStatus) {
+          throw new NotFoundError('Claim not found');
+        }
+        assertEditableClaimStatus(currentStatus, 'uploaded');
+        const currentCount = await this.deps.repo.countClaimDocumentsTx(tx, claimId);
+        if (currentCount >= MAX_DOCS_PER_CLAIM) {
+          throw new ConflictError(
+            `Maximum ${String(MAX_DOCS_PER_CLAIM)} documents per claim reached`,
+          );
+        }
+
         const created = await this.deps.repo.createClaimDocument(tx, {
           id: docId,
           claimId,
@@ -317,6 +329,11 @@ export class ClaimsService {
     }
 
     await this.deps.repo.runInTransaction(async (tx) => {
+      const currentStatus = await this.deps.repo.findClaimStatusTx(tx, claimId);
+      if (!currentStatus) {
+        throw new NotFoundError('Claim not found');
+      }
+      assertEditableClaimStatus(currentStatus, 'removed');
       await this.deps.repo.deleteClaimDocument(tx, docId);
       await this.deps.audit.record(tx, {
         actorUserId: auth.userId,
@@ -352,10 +369,28 @@ export class ClaimsService {
 
     const now = this.deps.clock.now();
     await this.deps.repo.runInTransaction(async (tx) => {
-      await this.deps.repo.updateClaimStatus(tx, claimId, {
+      const currentDocCount = await this.deps.repo.countClaimDocumentsTx(tx, claimId);
+      if (currentDocCount < 1) {
+        throw new ValidationError([
+          {
+            field: 'documents',
+            message: 'At least 1 supporting document is required before submitting',
+          },
+        ]);
+      }
+
+      const updated = await this.deps.repo.updateClaimStatus(tx, claimId, claim.status, {
         status: nextStatus,
         submittedAt: now,
       });
+      if (!updated) {
+        throw new AppError({
+          status: 409,
+          title: 'Conflict',
+          code: ERROR_CODES.CLAIM_INVALID_TRANSITION,
+          detail: 'Claim status changed concurrently; please refresh and retry',
+        });
+      }
       await this.deps.repo.enqueueNotification(tx, {
         recipientEmail: claim.ownerEmail,
         template: 'CLAIM_SUBMITTED_OWNER',
@@ -368,7 +403,7 @@ export class ClaimsService {
         entityId: claimId,
         ip: meta.ip,
         userAgent: meta.userAgent,
-        metadata: { trigger: claim.trigger, documentCount: docCount },
+        metadata: { trigger: claim.trigger, documentCount: currentDocCount },
       });
     });
 
@@ -385,7 +420,17 @@ export class ClaimsService {
     const nextStatus = assertClaimTransition(claim.status, 'WITHDRAW', 'CLAIMANT');
 
     await this.deps.repo.runInTransaction(async (tx) => {
-      await this.deps.repo.updateClaimStatus(tx, claimId, { status: nextStatus });
+      const updated = await this.deps.repo.updateClaimStatus(tx, claimId, claim.status, {
+        status: nextStatus,
+      });
+      if (!updated) {
+        throw new AppError({
+          status: 409,
+          title: 'Conflict',
+          code: ERROR_CODES.CLAIM_INVALID_TRANSITION,
+          detail: 'Claim status changed concurrently; please refresh and retry',
+        });
+      }
       await this.deps.audit.record(tx, {
         actorUserId: auth.userId,
         action: 'claim.withdrawn',

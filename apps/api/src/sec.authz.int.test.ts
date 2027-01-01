@@ -368,7 +368,23 @@ describe('Phase 4 Authorisation, Users, Audit Chain & Admin (SEC-AUTHZ-01..06, S
       .send({ status: 'LOCKED' });
     expect(selfLock.status).toBe(403);
 
-    // Grant & revoke VERIFIER role on target user
+    // Granting privileged roles requires active TOTP MFA (SEC-AUTH-03)
+    const grantWithoutMfa = await request(app)
+      .post(`/api/v1/admin/users/${userId}/roles/VERIFIER`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({});
+    expect(grantWithoutMfa.status).toBe(409);
+
+    // Enroll active MFA for target user, then grant & revoke VERIFIER role
+    await container.prisma.userMfa.upsert({
+      where: { userId },
+      update: { enabledAt: clock.now() },
+      create: {
+        userId,
+        secretEnc: new Uint8Array(Buffer.alloc(32, 1)),
+        enabledAt: clock.now(),
+      },
+    });
     const grantRes = await request(app)
       .post(`/api/v1/admin/users/${userId}/roles/VERIFIER`)
       .set('Authorization', `Bearer ${adminToken}`)

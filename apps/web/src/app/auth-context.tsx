@@ -63,13 +63,14 @@ export function AuthProvider({ children }: { readonly children: ReactNode }): Re
   const loadUserFromToken = useCallback(async (token: string): Promise<void> => {
     setHasToken(true);
     const amr = decodeJwtAmr(token);
-    setMfaCompleted(amr.includes('mfa'));
     if (!amr.includes('mfa')) {
+      setMfaCompleted(false);
       setUser(null);
       return;
     }
     const profile = await fetchCurrentUser();
     setUser(profile);
+    setMfaCompleted(profile.mfaEnabled);
   }, []);
 
   useEffect(() => {

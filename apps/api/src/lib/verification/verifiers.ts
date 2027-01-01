@@ -1,4 +1,5 @@
 import { createPublicKey, verify as cryptoVerify } from 'node:crypto';
+import os from 'node:os';
 import type { DocumentType, VerificationMethod, VerificationResult } from '@prisma/client';
 import jsQR from 'jsqr';
 import sharp from 'sharp';
@@ -116,7 +117,7 @@ async function defaultOcrExtractor(bytes: Buffer, mimeType: string): Promise<str
     return bytes.toString('latin1').replace(/[^\x20-\x7E\n]/g, ' ');
   }
 
-  const worker = await createWorker('eng');
+  const worker = await createWorker('eng', 1, { cachePath: os.tmpdir() });
   try {
     const timeoutPromise = new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('OCR timeout')), 20_000),

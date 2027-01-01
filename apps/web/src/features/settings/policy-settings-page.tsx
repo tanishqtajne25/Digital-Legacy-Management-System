@@ -1,5 +1,5 @@
 import { Clock, ShieldAlert } from 'lucide-react';
-import { type FormEvent, type ReactElement, useState } from 'react';
+import { type FormEvent, type ReactElement, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ApiError } from '../../api/client.js';
 import { useAuth } from '../../app/auth-context.js';
@@ -21,8 +21,18 @@ export function PolicySettingsPage(): ReactElement {
   const updatePolicy = useUpdateProfile(true);
   const [days, setDays] = useState<number>(user?.waitingPeriodDays ?? 7);
 
+  useEffect(() => {
+    if (user?.waitingPeriodDays !== undefined) {
+      setDays(user.waitingPeriodDays);
+    }
+  }, [user?.waitingPeriodDays]);
+
   const handleSave = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
+    if (!Number.isInteger(days) || days < 3 || days > 30) {
+      toast.error('Waiting period must be a whole number between 3 and 30 days.');
+      return;
+    }
     try {
       await updatePolicy.mutateAsync({ waitingPeriodDays: days });
       toast.success(`Mandatory waiting period updated to ${String(days)} days.`);

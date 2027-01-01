@@ -110,6 +110,7 @@ export class AuthRepository {
       readonly passwordHash: string;
       readonly fullName: string;
       readonly phone?: string | undefined;
+      readonly emailVerifiedAt: Date;
     },
   ): Promise<{ readonly id: string; readonly email: string }> {
     const created = await tx.user.create({
@@ -118,7 +119,8 @@ export class AuthRepository {
         passwordHash: input.passwordHash,
         fullName: input.fullName,
         phone: input.phone ?? null,
-        status: 'PENDING_VERIFICATION',
+        status: 'ACTIVE',
+        emailVerifiedAt: input.emailVerifiedAt,
         userRoles: {
           create: [{ roleId: 1 }],
         },
@@ -222,21 +224,27 @@ export class AuthRepository {
     });
   }
 
-  public async recordFailedLogin(
+  public async recordFailedLoginAttempt(
     tx: Prisma.TransactionClient,
     input: {
       readonly userId: string;
-      readonly failedLoginCount: number;
-      readonly lockedUntil: Date | null;
+      readonly maxFailedLogins: number;
+      readonly lockedUntil: Date;
     },
-  ): Promise<void> {
-    await tx.user.update({
+  ): Promise<{ readonly failedAttempts: number; readonly locked: boolean }> {
+    const updated = await tx.user.update({
       where: { id: input.userId },
-      data: {
-        failedLoginCount: input.failedLoginCount,
-        lockedUntil: input.lockedUntil,
-      },
+      data: { failedLoginCount: { increment: 1 } },
+      select: { failedLoginCount: true },
     });
+    if (updated.failedLoginCount >= input.maxFailedLogins) {
+      await tx.user.update({
+        where: { id: input.userId },
+        data: { failedLoginCount: 0, lockedUntil: input.lockedUntil },
+      });
+      return { failedAttempts: updated.failedLoginCount, locked: true };
+    }
+    return { failedAttempts: updated.failedLoginCount, locked: false };
   }
 
   public async resetFailedLogin(userId: string): Promise<void> {
@@ -313,6 +321,7 @@ export class AuthRepository {
     readonly userId: string;
     readonly userEmail: string;
     readonly userStatus: UserStatus;
+    readonly userMfaEnabledAt: Date | null;
   } | null> {
     const row = await this.prisma.refreshToken.findUnique({
       where: { tokenHash: new Uint8Array(tokenHash) },
@@ -331,6 +340,11 @@ export class AuthRepository {
               select: {
                 email: true,
                 status: true,
+                mfa: {
+                  select: {
+                    enabledAt: true,
+                  },
+                },
               },
             },
           },
@@ -353,6 +367,7 @@ export class AuthRepository {
       userId: row.session.userId,
       userEmail: row.session.user.email,
       userStatus: row.session.user.status,
+      userMfaEnabledAt: row.session.user.mfa?.enabledAt ?? null,
     };
   }
 

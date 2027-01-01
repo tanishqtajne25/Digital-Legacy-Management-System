@@ -18,7 +18,8 @@
       X-Frame-Options "DENY"
       Referrer-Policy "no-referrer"
       Permissions-Policy "camera=(), microphone=(), geolocation=()"
-      Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+      # Recharts and Sonner/Radix inject runtime inline style attributes; script-src stays strictly 'self'.
+      Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     }
     reverse_proxy web:8080
   }

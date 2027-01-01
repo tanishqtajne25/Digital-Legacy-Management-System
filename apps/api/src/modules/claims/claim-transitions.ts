@@ -54,10 +54,11 @@ export async function applyContestClaimTx(
     readonly ip: string | null;
     readonly userAgent: string | null;
     readonly auditMetadata: Record<string, unknown>;
+    readonly skipIfStatusChanged?: boolean | undefined;
   },
-): Promise<void> {
-  await tx.claim.update({
-    where: { id: input.claimId },
+): Promise<boolean> {
+  const updated = await tx.claim.updateMany({
+    where: { id: input.claimId, status: 'WAITING_PERIOD' },
     data: {
       status: 'CONTESTED',
       ...(input.decidedBy !== undefined ? { decidedBy: input.decidedBy } : {}),
@@ -65,6 +66,17 @@ export async function applyContestClaimTx(
       decisionNote: input.decisionNote,
     },
   });
+  if (updated.count !== 1) {
+    if (input.skipIfStatusChanged) {
+      return false;
+    }
+    throw new AppError({
+      status: 409,
+      title: 'Conflict',
+      code: ERROR_CODES.CLAIM_INVALID_TRANSITION,
+      detail: 'Claim is no longer in WAITING_PERIOD status',
+    });
+  }
 
   await tx.notification.createMany({
     data: [
@@ -95,6 +107,7 @@ export async function applyContestClaimTx(
     userAgent: input.userAgent,
     metadata: input.auditMetadata,
   });
+  return true;
 }
 
 /**
@@ -119,23 +132,35 @@ export async function applyRevokeClaimTx(
     readonly ip: string | null;
     readonly userAgent: string | null;
     readonly auditMetadata: Record<string, unknown>;
+    readonly skipIfStatusChanged?: boolean | undefined;
   },
-): Promise<void> {
-  await tx.release.updateMany({
-    where: { claimId: input.claimId, revokedAt: null },
-    data: {
-      revokedAt: input.now,
-      revokedReason: input.revokedReleaseReason,
-    },
-  });
-
-  await tx.claim.update({
-    where: { id: input.claimId },
+): Promise<boolean> {
+  const updated = await tx.claim.updateMany({
+    where: { id: input.claimId, status: 'RELEASED' },
     data: {
       status: 'REVOKED',
       ...(input.decidedBy !== undefined ? { decidedBy: input.decidedBy } : {}),
       decidedAt: input.now,
       decisionNote: input.decisionNote,
+    },
+  });
+  if (updated.count !== 1) {
+    if (input.skipIfStatusChanged) {
+      return false;
+    }
+    throw new AppError({
+      status: 409,
+      title: 'Conflict',
+      code: ERROR_CODES.CLAIM_INVALID_TRANSITION,
+      detail: 'Claim is no longer in RELEASED status',
+    });
+  }
+
+  await tx.release.updateMany({
+    where: { claimId: input.claimId, revokedAt: null },
+    data: {
+      revokedAt: input.now,
+      revokedReason: input.revokedReleaseReason,
     },
   });
 
@@ -163,6 +188,7 @@ export async function applyRevokeClaimTx(
     userAgent: input.userAgent,
     metadata: input.auditMetadata,
   });
+  return true;
 }
 
 async function loadEvidenceSnapshot(

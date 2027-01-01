@@ -84,15 +84,13 @@ export function ClaimDetailPage(): ReactElement {
   const claim = query.data;
   const canEditDocs = claim.status === 'DRAFT' || claim.status === 'NEEDS_INFO';
   const canWithdraw =
-    claim.status === 'DRAFT' ||
-    claim.status === 'SUBMITTED' ||
-    claim.status === 'UNDER_REVIEW' ||
-    claim.status === 'NEEDS_INFO';
+    claim.status === 'DRAFT' || claim.status === 'SUBMITTED' || claim.status === 'NEEDS_INFO';
   const hasEvidence =
     claim.status === 'RELEASED' ||
     claim.status === 'CONTESTED' ||
     claim.status === 'EXPIRED' ||
-    claim.status === 'REVOKED';
+    claim.status === 'REVOKED' ||
+    claim.status === 'REJECTED';
 
   return (
     <div className="space-y-6">
@@ -250,7 +248,18 @@ export function ClaimDetailPage(): ReactElement {
                               variant="ghost"
                               size="icon"
                               aria-label={`Remove ${doc.originalName}`}
-                              onClick={() => void deleteDoc.mutateAsync(doc.id)}
+                              onClick={() =>
+                                void deleteDoc
+                                  .mutateAsync(doc.id)
+                                  .then(() => toast.success(`Removed ${doc.originalName}`))
+                                  .catch((err: unknown) =>
+                                    toast.error(
+                                      err instanceof ApiError
+                                        ? err.detail
+                                        : 'Failed to remove document.',
+                                    ),
+                                  )
+                              }
                             >
                               <Trash2 className="h-4 w-4 text-red-500" aria-hidden="true" />
                             </Button>

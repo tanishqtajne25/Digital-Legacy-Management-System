@@ -117,6 +117,14 @@ export class AdminRepository {
     };
   }
 
+  public async hasActiveMfa(userId: string): Promise<boolean> {
+    const mfa = await this.prisma.userMfa.findUnique({
+      where: { userId },
+      select: { enabledAt: true },
+    });
+    return mfa?.enabledAt !== null && mfa?.enabledAt !== undefined;
+  }
+
   public async updateUserStatus(
     tx: Prisma.TransactionClient,
     userId: string,

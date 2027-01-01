@@ -120,20 +120,38 @@ export function AdminUsersPage(): ReactElement {
                 {hasAdmin ? 'Revoke Admin' : 'Make Admin'}
               </Button>
               {!isSelf ? (
-                <Button
-                  type="button"
-                  variant={u.status === 'ACTIVE' ? 'destructive' : 'outline'}
-                  size="sm"
-                  onClick={() =>
-                    setPendingStatus({
-                      userId: u.id,
-                      email: u.email,
-                      status: u.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE',
-                    })
-                  }
-                >
-                  {u.status === 'ACTIVE' ? 'Disable' : 'Enable'}
-                </Button>
+                <>
+                  {u.status === 'ACTIVE' ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setPendingStatus({
+                          userId: u.id,
+                          email: u.email,
+                          status: 'LOCKED',
+                        })
+                      }
+                    >
+                      Lock
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant={u.status === 'ACTIVE' ? 'destructive' : 'outline'}
+                    size="sm"
+                    onClick={() =>
+                      setPendingStatus({
+                        userId: u.id,
+                        email: u.email,
+                        status: u.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE',
+                      })
+                    }
+                  >
+                    {u.status === 'ACTIVE' ? 'Disable' : 'Enable'}
+                  </Button>
+                </>
               ) : null}
             </div>
           );

@@ -1,3 +1,4 @@
+import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { config as loadDotenv } from 'dotenv';
@@ -13,6 +14,36 @@ const base64Key32Bytes = z
     'KEK must decode from base64 to exactly 32 bytes (256 bits)',
   );
 
+function normalizePem(value: string): string {
+  return value.replaceAll('\\n', '\n').trim();
+}
+
+const ed25519PrivateKeyPem = z
+  .string()
+  .min(1)
+  .transform(normalizePem)
+  .refine((pem) => {
+    try {
+      const key = createPrivateKey({ key: pem, format: 'pem', type: 'pkcs8' });
+      return key.asymmetricKeyType === 'ed25519';
+    } catch {
+      return false;
+    }
+  }, 'Must be a valid PKCS#8 Ed25519 private key PEM (generate one instead of using the placeholder)');
+
+const ed25519PublicKeyPem = z
+  .string()
+  .min(1)
+  .transform(normalizePem)
+  .refine((pem) => {
+    try {
+      const key = createPublicKey({ key: pem, format: 'pem', type: 'spki' });
+      return key.asymmetricKeyType === 'ed25519';
+    } catch {
+      return false;
+    }
+  }, 'Must be a valid SPKI Ed25519 public key PEM (generate one instead of using the placeholder)');
+
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']),
   PORT: z.coerce.number().int().min(1).max(65535),
@@ -20,8 +51,8 @@ export const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   MIGRATION_DATABASE_URL: z.string().url(),
   REDIS_URL: z.string().url(),
-  JWT_PRIVATE_KEY_PEM: z.string().min(1),
-  JWT_PUBLIC_KEY_PEM: z.string().min(1),
+  JWT_PRIVATE_KEY_PEM: ed25519PrivateKeyPem,
+  JWT_PUBLIC_KEY_PEM: ed25519PublicKeyPem,
   JWT_ISSUER: z.string().min(1),
   JWT_AUDIENCE: z.string().min(1),
   ACCESS_TOKEN_TTL_SEC: z.coerce.number().int().min(60).max(600),

@@ -12,7 +12,6 @@ import { parseEnv } from '../../config/env.js';
 import { type AppContainer, createContainer } from '../../container.js';
 import { processPendingNotifications } from '../../jobs/send-notifications.job.js';
 import { FakeClock } from '../../lib/clock.js';
-import { hashOpaqueToken } from '../../lib/crypto/index.js';
 import { FakeMailSender } from '../../lib/mail/mail-sender.js';
 
 const rootEnvPath = path.resolve(import.meta.dirname, '../../../../.env');
@@ -140,52 +139,24 @@ describe('Phase 3 Authentication & Session Security (SEC-AUTH-*, SEC-SESS-*)', (
     await container.close();
   });
 
-  async function registerAndVerifyUser(email: string, password: string, fullName = 'Test Owner') {
+  async function registerUser(email: string, password: string, fullName = 'Test Owner') {
     createdEmails.push(email);
     const regRes = await request(app)
       .post('/api/v1/auth/register')
       .send({ email, password, fullName });
     expect(regRes.status).toBe(202);
 
-    await processPendingNotifications({
-      prisma: container.prisma,
-      mailSender,
-      clock,
-      logger: container.logger,
-      webOrigin: container.config.WEB_ORIGIN,
-    });
-
-    const mail = mailSender.sent.find((m) => m.to === email && m.subject.includes('Verify'));
-    if (!mail) {
-      throw new Error('Verification email was not sent');
-    }
-    const rawToken = extractTokenFromMailText(mail.text);
-
-    // SEC-AUTH-06: plaintext verify token must never be stored in DB
     const userRow = await container.prisma.user.findUniqueOrThrow({ where: { email } });
-    const ottRow = await container.prisma.oneTimeToken.findFirstOrThrow({
-      where: { userId: userRow.id, purpose: 'EMAIL_VERIFY', usedAt: null },
-    });
-    expect(Buffer.from(ottRow.tokenHash).equals(hashOpaqueToken(rawToken))).toBe(true);
-
-    const verifyRes = await request(app)
-      .post('/api/v1/auth/verify-email')
-      .send({ token: rawToken });
-    expect(verifyRes.status).toBe(200);
-
-    // Single-use: second verify fails
-    const replayVerify = await request(app)
-      .post('/api/v1/auth/verify-email')
-      .send({ token: rawToken });
-    expect(replayVerify.status).toBe(400);
+    expect(userRow.status).toBe('ACTIVE');
+    expect(userRow.emailVerifiedAt).not.toBeNull();
 
     return { userId: userRow.id };
   }
 
-  it('completes register -> verify -> pre-MFA login -> MFA enroll (VK + recovery codes) -> MFA login', async () => {
+  it('completes register -> pre-MFA login -> MFA enroll (VK + recovery codes) -> MFA login without auth emails', async () => {
     const email = `mfa-flow-${randomUUID()}@test.example`;
     const password = 'amber-lantern-river-9482';
-    const { userId } = await registerAndVerifyUser(email, password);
+    const { userId } = await registerUser(email, password);
 
     // Pre-MFA login
     const preLogin = await request(app).post('/api/v1/auth/login').send({ email, password });
@@ -291,12 +262,21 @@ describe('Phase 3 Authentication & Session Security (SEC-AUTH-*, SEC-SESS-*)', (
         recoveryCode,
       });
     expect(recReplay.status).toBe(401);
+
+    await processPendingNotifications({
+      prisma: container.prisma,
+      mailSender,
+      clock,
+      logger: container.logger,
+      webOrigin: container.config.WEB_ORIGIN,
+    });
+    expect(mailSender.sent.filter((m) => m.to === email)).toHaveLength(0);
   });
 
   it('prevents user enumeration on register, login, and forgot-password (SEC-AUTH-05)', async () => {
     const email = `enum-${randomUUID()}@test.example`;
     const password = 'silver-horizon-forest-7183';
-    await registerAndVerifyUser(email, password);
+    await registerUser(email, password);
 
     const dupReg = await request(app)
       .post('/api/v1/auth/register')
@@ -327,7 +307,7 @@ describe('Phase 3 Authentication & Session Security (SEC-AUTH-*, SEC-SESS-*)', (
   it('locks account after 5 failed logins and unlocks after 15 minutes (SEC-AUTH-04)', async () => {
     const email = `lockout-${randomUUID()}@test.example`;
     const password = 'cobalt-mountain-breeze-5291';
-    const { userId } = await registerAndVerifyUser(email, password);
+    const { userId } = await registerUser(email, password);
 
     for (let i = 0; i < 5; i += 1) {
       const failRes = await request(app)
@@ -354,7 +334,7 @@ describe('Phase 3 Authentication & Session Security (SEC-AUTH-*, SEC-SESS-*)', (
   it('rotates refresh tokens, revokes session on reuse, and enforces CSRF checks (SEC-SESS-02, SEC-SESS-03)', async () => {
     const email = `refresh-${randomUUID()}@test.example`;
     const password = 'cedar-valley-thunder-3829';
-    await registerAndVerifyUser(email, password);
+    await registerUser(email, password);
 
     const loginRes = await request(app).post('/api/v1/auth/login').send({ email, password });
     const cookie1 = extractRefreshCookie(loginRes.headers['set-cookie']);
@@ -408,7 +388,7 @@ describe('Phase 3 Authentication & Session Security (SEC-AUTH-*, SEC-SESS-*)', (
     const email = `reset-${randomUUID()}@test.example`;
     const password = 'granite-harbor-willow-6104';
     const newPassword = 'emerald-falcon-canyon-8472';
-    const { userId } = await registerAndVerifyUser(email, password);
+    const { userId } = await registerUser(email, password);
 
     const preLogin = await request(app).post('/api/v1/auth/login').send({ email, password });
     const preToken = bodyData<{ accessToken: string }>(preLogin).accessToken;

@@ -6,9 +6,11 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?required}
       POSTGRES_DB: legacy_prod
+      APP_MIGRATOR_PASSWORD: ${APP_MIGRATOR_PASSWORD:?required}
+      APP_RUNTIME_PASSWORD: ${APP_RUNTIME_PASSWORD:?required}
     volumes:
       - pg_prod_data:/var/lib/postgresql/data
-      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./docker/postgres/init-prod.sh:/docker-entrypoint-initdb.d/01-init-prod.sh:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres']
       interval: 10s

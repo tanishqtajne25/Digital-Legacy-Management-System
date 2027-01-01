@@ -47,7 +47,7 @@ export function ReleasesPage(): ReactElement {
             Assets unlocked to you under verified claims and active policy windows.
           </p>
         </div>
-        {focusedRelease ? (
+        {selectedId ? (
           <Button asChild variant="outline" size="sm">
             <Link to="/releases">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -67,6 +67,16 @@ export function ReleasesPage(): ReactElement {
         <EmptyState
           title="No released assets available"
           description="When a claim completes its waiting period and policy release window opens, unlocked assets appear here."
+        />
+      ) : selectedId && !focusedRelease ? (
+        <EmptyState
+          title="Release not found"
+          description="This release record does not exist or is not assigned to your account."
+          action={
+            <Button asChild variant="outline" size="sm">
+              <Link to="/releases">Back to All Releases</Link>
+            </Button>
+          }
         />
       ) : focusedRelease ? (
         <Card>

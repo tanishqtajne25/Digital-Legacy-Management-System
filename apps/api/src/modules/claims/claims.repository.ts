@@ -327,6 +327,21 @@ export class ClaimsRepository {
     return this.prisma.claimDocument.count({ where: { claimId } });
   }
 
+  public async countClaimDocumentsTx(
+    tx: Prisma.TransactionClient,
+    claimId: string,
+  ): Promise<number> {
+    return tx.claimDocument.count({ where: { claimId } });
+  }
+
+  public async findClaimStatusTx(
+    tx: Prisma.TransactionClient,
+    claimId: string,
+  ): Promise<ClaimStatus | null> {
+    const row = await tx.claim.findUnique({ where: { id: claimId }, select: { status: true } });
+    return row?.status ?? null;
+  }
+
   public async createClaimDocument(
     tx: Prisma.TransactionClient,
     input: {
@@ -416,6 +431,7 @@ export class ClaimsRepository {
   public async updateClaimStatus(
     tx: Prisma.TransactionClient,
     claimId: string,
+    expectedStatus: ClaimStatus,
     data: {
       readonly status: ClaimStatus;
       readonly submittedAt?: Date | undefined;
@@ -424,7 +440,7 @@ export class ClaimsRepository {
       readonly decisionNote?: string | undefined;
       readonly waitingPeriodEndsAt?: Date | undefined;
     },
-  ): Promise<void> {
+  ): Promise<boolean> {
     const updateData: Prisma.ClaimUncheckedUpdateInput = {
       status: data.status,
       ...(data.submittedAt !== undefined ? { submittedAt: data.submittedAt } : {}),
@@ -435,10 +451,11 @@ export class ClaimsRepository {
         ? { waitingPeriodEndsAt: data.waitingPeriodEndsAt }
         : {}),
     };
-    await tx.claim.update({
-      where: { id: claimId },
+    const res = await tx.claim.updateMany({
+      where: { id: claimId, status: expectedStatus },
       data: updateData,
     });
+    return res.count === 1;
   }
 
   public async recordManualVerifications(

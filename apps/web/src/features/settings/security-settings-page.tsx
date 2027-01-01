@@ -26,7 +26,7 @@ import {
   Label,
   Spinner,
 } from '../../components/ui/primitives.js';
-import { copyWithAutoClear } from '../../lib/utils.js';
+import { applyProblemErrors, copyWithAutoClear } from '../../lib/utils.js';
 import {
   useChangePassword,
   useDisableMfa,
@@ -74,7 +74,12 @@ export function SecuritySettingsPage(): ReactElement {
       });
       toast.success('Profile updated.');
     } catch (err: unknown) {
-      toast.error(err instanceof ApiError ? err.detail : 'Could not update profile.');
+      if (err instanceof ApiError) {
+        applyProblemErrors(err.toProblemDetails(), profileForm.setError);
+        toast.error(err.detail);
+      } else {
+        toast.error('Could not update profile.');
+      }
     }
   };
 
@@ -84,7 +89,12 @@ export function SecuritySettingsPage(): ReactElement {
       passwordForm.reset({ currentPassword: '', newPassword: '' });
       toast.success(res.message);
     } catch (err: unknown) {
-      toast.error(err instanceof ApiError ? err.detail : 'Password update failed.');
+      if (err instanceof ApiError) {
+        applyProblemErrors(err.toProblemDetails(), passwordForm.setError);
+        toast.error(err.detail);
+      } else {
+        toast.error('Password update failed.');
+      }
     }
   };
 
@@ -122,6 +132,11 @@ export function SecuritySettingsPage(): ReactElement {
               <div className="space-y-1.5">
                 <Label htmlFor="prof-name">Full Name</Label>
                 <Input id="prof-name" {...profileForm.register('fullName')} />
+                {profileForm.formState.errors.fullName ? (
+                  <p className="text-xs text-red-600">
+                    {profileForm.formState.errors.fullName.message}
+                  </p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="prof-phone">Phone (optional)</Label>
@@ -129,9 +144,15 @@ export function SecuritySettingsPage(): ReactElement {
                   id="prof-phone"
                   type="tel"
                   {...profileForm.register('phone', {
-                    setValueAs: (v: string) => (v.trim() === '' ? null : v),
+                    setValueAs: (v: unknown) =>
+                      typeof v === 'string' && v.trim().length > 0 ? v.trim() : null,
                   })}
                 />
+                {profileForm.formState.errors.phone ? (
+                  <p className="text-xs text-red-600">
+                    {profileForm.formState.errors.phone.message}
+                  </p>
+                ) : null}
               </div>
               <Button type="submit" disabled={updateProfile.isPending}>
                 Save Profile
@@ -163,6 +184,11 @@ export function SecuritySettingsPage(): ReactElement {
                   autoComplete="current-password"
                   {...passwordForm.register('currentPassword')}
                 />
+                {passwordForm.formState.errors.currentPassword ? (
+                  <p className="text-xs text-red-600">
+                    {passwordForm.formState.errors.currentPassword.message}
+                  </p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="sec-new-pw">New Password</Label>
@@ -172,6 +198,11 @@ export function SecuritySettingsPage(): ReactElement {
                   autoComplete="new-password"
                   {...passwordForm.register('newPassword')}
                 />
+                {passwordForm.formState.errors.newPassword ? (
+                  <p className="text-xs text-red-600">
+                    {passwordForm.formState.errors.newPassword.message}
+                  </p>
+                ) : null}
               </div>
               <Button type="submit" disabled={changePassword.isPending}>
                 Update Password
@@ -305,6 +336,11 @@ export function SecuritySettingsPage(): ReactElement {
                       void revokeSession
                         .mutateAsync(sess.id)
                         .then(() => toast.success('Session revoked.'))
+                        .catch((err: unknown) =>
+                          toast.error(
+                            err instanceof ApiError ? err.detail : 'Failed to revoke session.',
+                          ),
+                        )
                     }
                   >
                     <Trash2 className="h-3.5 w-3.5 text-red-500" aria-hidden="true" />
@@ -329,6 +365,7 @@ export function SecuritySettingsPage(): ReactElement {
           try {
             await disableMfa.mutateAsync();
             toast.info('MFA disabled. Re-enroll before managing vault assets.');
+            void navigate('/mfa-setup', { replace: true });
           } catch (err: unknown) {
             toast.error(err instanceof ApiError ? err.detail : 'Failed to disable MFA.');
           } finally {

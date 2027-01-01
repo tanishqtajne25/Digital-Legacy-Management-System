@@ -1,5 +1,11 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { parseEnv } from './env.js';
+
+const { privateKey, publicKey } = generateKeyPairSync('ed25519', {
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+});
 
 const validEnv: NodeJS.ProcessEnv = {
   NODE_ENV: 'test',
@@ -9,8 +15,8 @@ const validEnv: NodeJS.ProcessEnv = {
   MIGRATION_DATABASE_URL:
     'postgresql://app_migrator:dev_migrator_password@localhost:5433/legacy_test',
   REDIS_URL: 'redis://localhost:6379',
-  JWT_PRIVATE_KEY_PEM: 'synthetic-private-pem',
-  JWT_PUBLIC_KEY_PEM: 'synthetic-public-pem',
+  JWT_PRIVATE_KEY_PEM: privateKey,
+  JWT_PUBLIC_KEY_PEM: publicKey,
   JWT_ISSUER: 'digital-legacy-platform',
   JWT_AUDIENCE: 'digital-legacy-api',
   ACCESS_TOKEN_TTL_SEC: '600',
@@ -52,5 +58,24 @@ describe('parseEnv (SEC-CONFIG-01)', () => {
     const incomplete = { ...validEnv };
     delete incomplete.DATABASE_URL;
     expect(() => parseEnv(incomplete)).toThrow(/DATABASE_URL/);
+  });
+
+  it('rejects placeholder or malformed JWT PEM keys at startup', () => {
+    expect(() =>
+      parseEnv({
+        ...validEnv,
+        JWT_PRIVATE_KEY_PEM: 'REPLACE_WITH_DEV_PRIVATE_KEY_PEM',
+      }),
+    ).toThrow(/JWT_PRIVATE_KEY_PEM/);
+  });
+
+  it('normalizes escaped newlines in JWT PEM keys', () => {
+    const escaped = parseEnv({
+      ...validEnv,
+      JWT_PRIVATE_KEY_PEM: privateKey.replace(/\n/g, '\\n'),
+      JWT_PUBLIC_KEY_PEM: publicKey.replace(/\n/g, '\\n'),
+    });
+    expect(escaped.JWT_PRIVATE_KEY_PEM).toContain('\n');
+    expect(escaped.JWT_PUBLIC_KEY_PEM).toContain('\n');
   });
 });

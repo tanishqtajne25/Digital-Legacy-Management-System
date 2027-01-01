@@ -298,6 +298,7 @@ export async function handleOwnerMfaPresence(deps: {
         ip: deps.ip,
         userAgent: deps.userAgent,
         auditMetadata: { trigger: 'owner_mfa_login' },
+        skipIfStatusChanged: true,
       });
     }
   }
@@ -322,6 +323,7 @@ export async function handleOwnerMfaPresence(deps: {
       ip: deps.ip,
       userAgent: deps.userAgent,
       auditMetadata: { trigger: 'owner_mfa_login' },
+      skipIfStatusChanged: true,
     });
   }
 }

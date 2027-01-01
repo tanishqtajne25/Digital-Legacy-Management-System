@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { ERROR_CODES } from '@legacy/shared';
@@ -18,6 +19,10 @@ describe('Phase 2 API integration tests (Postgres + Redis)', () => {
   let container: AppContainer;
 
   beforeAll(() => {
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519', {
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
     const config = parseEnv({
       ...process.env,
       NODE_ENV: 'test',
@@ -30,8 +35,8 @@ describe('Phase 2 API integration tests (Postgres + Redis)', () => {
         process.env['TEST_MIGRATION_DATABASE_URL'] ??
         'postgresql://app_migrator:dev_migrator_password@localhost:5433/legacy_test?schema=public',
       REDIS_URL: process.env['REDIS_URL'] ?? 'redis://localhost:6379',
-      JWT_PRIVATE_KEY_PEM: process.env['JWT_PRIVATE_KEY_PEM'] ?? 'synthetic-private-pem',
-      JWT_PUBLIC_KEY_PEM: process.env['JWT_PUBLIC_KEY_PEM'] ?? 'synthetic-public-pem',
+      JWT_PRIVATE_KEY_PEM: privateKey,
+      JWT_PUBLIC_KEY_PEM: publicKey,
       JWT_ISSUER: process.env['JWT_ISSUER'] ?? 'digital-legacy-platform',
       JWT_AUDIENCE: process.env['JWT_AUDIENCE'] ?? 'digital-legacy-api',
       ACCESS_TOKEN_TTL_SEC: '600',

@@ -273,7 +273,16 @@ export function VaultDetailPage(): ReactElement {
                         variant="ghost"
                         size="icon"
                         aria-label={`Delete ${file.originalName}`}
-                        onClick={() => void deleteFile.mutateAsync(file.id)}
+                        onClick={() =>
+                          void deleteFile
+                            .mutateAsync(file.id)
+                            .then(() => toast.success(`Deleted ${file.originalName}`))
+                            .catch((err: unknown) =>
+                              toast.error(
+                                err instanceof ApiError ? err.detail : 'Failed to delete file.',
+                              ),
+                            )
+                        }
                       >
                         <Trash2 className="h-4 w-4 text-red-500" aria-hidden="true" />
                       </Button>
@@ -395,6 +404,7 @@ export function VaultDetailPage(): ReactElement {
             <div className="flex items-end justify-between md:col-span-5">
               <p className="text-xs text-red-600">
                 {grantForm.formState.errors.contactId?.message ??
+                  grantForm.formState.errors.delayDays?.message ??
                   grantForm.formState.errors.accessDays?.message}
               </p>
               <Button type="submit" size="sm" disabled={createGrant.isPending}>

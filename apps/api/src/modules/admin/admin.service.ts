@@ -117,6 +117,11 @@ export class AdminService {
       throw new NotFoundError('User not found');
     }
 
+    const mfaEnabled = await this.repo.hasActiveMfa(targetUserId);
+    if (!mfaEnabled) {
+      throw new ConflictError('Target user must enable TOTP MFA before receiving privileged roles');
+    }
+
     await this.repo.runInTransaction(async (tx) => {
       await this.repo.grantRole(tx, targetUserId, role);
       await this.audit.record(tx, {

@@ -184,8 +184,9 @@ export class MfaService {
       throw new BadRequestError('MFA is not enabled');
     }
 
-    await this.deps.repo.runInTransaction(async (tx) => {
-      await this.deps.repo.deleteMfaForUser(tx, auth.userId);
+    const now = this.deps.clock.now();
+    const affectedSessionIds = await this.deps.repo.runInTransaction(async (tx) => {
+      const ids = await this.deps.repo.deleteMfaForUser(tx, auth.userId, now, auth.sessionId);
       await this.deps.audit.record(tx, {
         actorUserId: auth.userId,
         action: 'mfa.disabled',
@@ -194,8 +195,10 @@ export class MfaService {
         ip: meta.ip,
         userAgent: meta.userAgent,
       });
+      return ids;
     });
 
+    await this.deps.sessionStore.invalidateUserSessions(affectedSessionIds);
     return { message: 'MFA disabled' };
   }
 }

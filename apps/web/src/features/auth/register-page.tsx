@@ -68,17 +68,15 @@ export function RegisterPage(): ReactElement {
 
         {submittedMessage ? (
           <div className="space-y-4">
-            <AlertBanner tone="success" title="Check your email">
+            <AlertBanner tone="success" title="Account created">
               {submittedMessage}
             </AlertBanner>
-            <div className="flex items-center justify-between text-xs">
-              <Link to="/verify-email" className="font-medium text-blue-600 hover:underline">
-                Have a verification token?
-              </Link>
-              <Link to="/login" className="font-medium text-slate-600 hover:underline">
-                Back to Sign In
-              </Link>
-            </div>
+            <Link
+              to="/login"
+              className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-blue-600 px-4 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+            >
+              Proceed to Sign In
+            </Link>
           </div>
         ) : (
           <form
@@ -121,7 +119,8 @@ export function RegisterPage(): ReactElement {
                 autoComplete="tel"
                 placeholder="+91 90000 00000"
                 {...form.register('phone', {
-                  setValueAs: (v: string) => (v.trim() === '' ? undefined : v),
+                  setValueAs: (v: unknown) =>
+                    typeof v === 'string' && v.trim().length > 0 ? v.trim() : undefined,
                 })}
               />
               {form.formState.errors.phone ? (
