@@ -104,6 +104,33 @@ export class MfaRepository {
     });
   }
 
+  public async lockUserSecurityTx(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    const lockKey = `user_sec:${userId}`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+  }
+
+  public async findUserRolesTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+  ): Promise<readonly string[]> {
+    const rows = await tx.userRole.findMany({
+      where: { userId },
+      select: { role: { select: { name: true } } },
+    });
+    return rows.map((r) => r.role.name);
+  }
+
+  public async findMfaEnabledAtTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+  ): Promise<Date | null> {
+    const row = await tx.userMfa.findUnique({
+      where: { userId },
+      select: { enabledAt: true },
+    });
+    return row?.enabledAt ?? null;
+  }
+
   public async deleteMfaForUser(
     tx: Prisma.TransactionClient,
     userId: string,

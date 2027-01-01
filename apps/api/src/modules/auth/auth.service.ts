@@ -514,15 +514,15 @@ export class AuthService {
       ),
     );
 
-    const rotated = await this.deps.repo.runInTransaction(async (tx) => {
-      const ok = await this.deps.repo.rotateRefreshToken(tx, {
+    const rotation = await this.deps.repo.runInTransaction(async (tx) => {
+      const res = await this.deps.repo.rotateRefreshToken(tx, {
         oldTokenId: token.id,
         sessionId: token.sessionId,
         newTokenHash: newRefresh.hash,
         newExpiresAt,
         now,
       });
-      if (!ok) {
+      if (!res.ok) {
         await this.deps.repo.revokeSession(tx, token.sessionId, now);
         await this.deps.audit.record(tx, {
           actorUserId: token.userId,
@@ -532,7 +532,7 @@ export class AuthService {
           ip: meta.ip,
           userAgent: meta.userAgent,
         });
-        return false;
+        return res;
       }
 
       await this.deps.audit.record(tx, {
@@ -543,16 +543,16 @@ export class AuthService {
         ip: meta.ip,
         userAgent: meta.userAgent,
       });
-      return true;
+      return res;
     });
 
-    if (!rotated) {
+    if (!rotation.ok) {
       await this.deps.sessionStore.invalidateSession(token.sessionId);
       throw new AuthError('Refresh token reuse detected; session revoked');
     }
 
     const amr: readonly AuthMethodRef[] =
-      token.sessionMfaAt && token.userMfaEnabledAt ? ['pwd', 'mfa'] : ['pwd'];
+      rotation.sessionMfaAt && rotation.userMfaEnabledAt ? ['pwd', 'mfa'] : ['pwd'];
     const accessToken = await this.deps.jwtService.signAccessToken({
       userId: token.userId,
       sessionId: token.sessionId,

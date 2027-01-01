@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { toast } from 'sonner';
@@ -51,8 +52,10 @@ export function AuthProvider({ children }: { readonly children: ReactNode }): Re
   const [mfaCompleted, setMfaCompleted] = useState(false);
   const [wasLoggedOut, setWasLoggedOut] = useState(false);
   const [isBootstrapping, setIsBootstrapping] = useState(true);
+  const authGenerationRef = useRef(0);
 
   const clearClientSession = useCallback((): void => {
+    authGenerationRef.current += 1;
     setAccessToken(null);
     setHasToken(false);
     setUser(null);
@@ -61,6 +64,8 @@ export function AuthProvider({ children }: { readonly children: ReactNode }): Re
   }, [queryClient]);
 
   const loadUserFromToken = useCallback(async (token: string): Promise<void> => {
+    const gen = authGenerationRef.current + 1;
+    authGenerationRef.current = gen;
     setHasToken(true);
     const amr = decodeJwtAmr(token);
     if (!amr.includes('mfa')) {
@@ -69,6 +74,9 @@ export function AuthProvider({ children }: { readonly children: ReactNode }): Re
       return;
     }
     const profile = await fetchCurrentUser();
+    if (gen !== authGenerationRef.current || getAccessToken() !== token) {
+      return;
+    }
     setUser(profile);
     setMfaCompleted(profile.mfaEnabled);
   }, []);
@@ -119,6 +127,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }): Re
   }, [loadUserFromToken]);
 
   const logout = useCallback(async (): Promise<void> => {
+    authGenerationRef.current += 1;
     setWasLoggedOut(true);
     await logoutSession();
     clearClientSession();

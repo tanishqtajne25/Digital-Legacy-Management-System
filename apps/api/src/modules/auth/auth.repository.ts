@@ -380,13 +380,40 @@ export class AuthRepository {
       readonly newExpiresAt: Date;
       readonly now: Date;
     },
-  ): Promise<boolean> {
+  ): Promise<
+    | { readonly ok: false }
+    | {
+        readonly ok: true;
+        readonly sessionMfaAt: Date | null;
+        readonly userMfaEnabledAt: Date | null;
+      }
+  > {
     const updated = await tx.refreshToken.updateMany({
-      where: { id: input.oldTokenId, usedAt: null },
+      where: {
+        id: input.oldTokenId,
+        usedAt: null,
+        session: { revokedAt: null },
+      },
       data: { usedAt: input.now },
     });
     if (updated.count !== 1) {
-      return false;
+      return { ok: false };
+    }
+
+    const session = await tx.session.findUnique({
+      where: { id: input.sessionId },
+      select: {
+        revokedAt: true,
+        mfaAt: true,
+        user: {
+          select: {
+            mfa: { select: { enabledAt: true } },
+          },
+        },
+      },
+    });
+    if (!session || session.revokedAt !== null) {
+      return { ok: false };
     }
 
     await tx.refreshToken.create({
@@ -396,7 +423,11 @@ export class AuthRepository {
         expiresAt: input.newExpiresAt,
       },
     });
-    return true;
+    return {
+      ok: true,
+      sessionMfaAt: session.mfaAt,
+      userMfaEnabledAt: session.user.mfa?.enabledAt ?? null,
+    };
   }
 
   public async revokeSession(

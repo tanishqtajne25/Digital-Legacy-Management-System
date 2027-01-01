@@ -1,9 +1,11 @@
 import { createPublicKey, verify as cryptoVerify } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
 import os from 'node:os';
+import path from 'node:path';
 import type { DocumentType, VerificationMethod, VerificationResult } from '@prisma/client';
 import jsQR from 'jsqr';
 import sharp from 'sharp';
-import { createWorker } from 'tesseract.js';
+import { type Worker as TesseractWorker, createWorker } from 'tesseract.js';
 import { z } from 'zod';
 
 type JsQrDecoder = (
@@ -111,23 +113,69 @@ function computeNameOverlapScore(extractedText: string, ownerFullName: string): 
 
 export type OcrTextExtractor = (bytes: Buffer, mimeType: string) => Promise<string>;
 
+let ocrCacheDirPromise: Promise<string> | null = null;
+let sharedOcrWorker: TesseractWorker | null = null;
+let ocrQueue: Promise<void> = Promise.resolve();
+
+function getPrivateOcrCacheDir(): Promise<string> {
+  if (!ocrCacheDirPromise) {
+    const prefix = path.join(os.tmpdir(), 'legacy-ocr-');
+    ocrCacheDirPromise = mkdtemp(prefix);
+  }
+  return ocrCacheDirPromise;
+}
+
+function runSerializedOcr<T>(task: () => Promise<T>): Promise<T> {
+  const result = ocrQueue.then(task, task);
+  ocrQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+async function getSharedOcrWorker(): Promise<TesseractWorker> {
+  if (!sharedOcrWorker) {
+    const cachePath = await getPrivateOcrCacheDir();
+    // Second argument is Tesseract OCR engine mode (1 = LSTM_ONLY), not worker count.
+    // Single shared worker + runSerializedOcr enforces a strict one-worker limit and serializes cache init.
+    sharedOcrWorker = await createWorker('eng', 1, { cachePath });
+  }
+  return sharedOcrWorker;
+}
+
+async function resetSharedOcrWorker(): Promise<void> {
+  const worker = sharedOcrWorker;
+  sharedOcrWorker = null;
+  if (worker) {
+    await worker.terminate().catch(() => undefined);
+  }
+}
+
 async function defaultOcrExtractor(bytes: Buffer, mimeType: string): Promise<string> {
   if (mimeType === 'application/pdf') {
     // Lightweight text extraction for PDFs without running Tesseract directly on PDF container bytes
     return bytes.toString('latin1').replace(/[^\x20-\x7E\n]/g, ' ');
   }
 
-  const worker = await createWorker('eng', 1, { cachePath: os.tmpdir() });
-  try {
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('OCR timeout')), 20_000),
-    );
-    const recognizePromise = worker.recognize(bytes);
-    const res = await Promise.race([recognizePromise, timeoutPromise]);
-    return res.data.text;
-  } finally {
-    await worker.terminate();
-  }
+  return runSerializedOcr(async () => {
+    const worker = await getSharedOcrWorker();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('OCR timeout')), 20_000);
+      });
+      const res = await Promise.race([worker.recognize(bytes), timeoutPromise]);
+      return res.data.text;
+    } catch (err: unknown) {
+      await resetSharedOcrWorker();
+      throw err;
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    }
+  });
 }
 
 /**

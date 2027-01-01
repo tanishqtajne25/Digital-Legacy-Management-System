@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { ERROR_CODES } from '@legacy/shared';
 import { generateSecret, generateURI, verifySync } from 'otplib';
 import QRCode from 'qrcode';
 import type { AuditLogger } from '../../lib/audit/audit-logger.js';
@@ -10,7 +11,13 @@ import {
   buildAad,
   generateRecoveryCodes,
 } from '../../lib/crypto/index.js';
-import { AuthError, BadRequestError, ConflictError, ForbiddenError } from '../../lib/errors.js';
+import {
+  AppError,
+  AuthError,
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+} from '../../lib/errors.js';
 import type { AuthContext, SessionStore } from '../../middleware/authenticate.js';
 import type { RequestMeta } from '../auth/auth.service.js';
 import type { MfaRepository } from './mfa.repository.js';
@@ -27,9 +34,31 @@ export interface MfaServiceDeps {
 
 export class MfaService {
   private readonly deps: MfaServiceDeps;
+  private readonly pendingInvalidations = new Map<string, Set<string>>();
 
   public constructor(deps: MfaServiceDeps) {
     this.deps = deps;
+  }
+
+  private recordPendingInvalidations(userId: string, sessionIds: readonly string[]): void {
+    if (sessionIds.length === 0) {
+      return;
+    }
+    const existing = this.pendingInvalidations.get(userId) ?? new Set<string>();
+    for (const id of sessionIds) {
+      existing.add(id);
+    }
+    this.pendingInvalidations.set(userId, existing);
+  }
+
+  private async flushPendingInvalidations(userId: string): Promise<boolean> {
+    const pending = this.pendingInvalidations.get(userId);
+    if (!pending || pending.size === 0) {
+      return false;
+    }
+    await this.deps.sessionStore.invalidateUserSessions([...pending]);
+    this.pendingInvalidations.delete(userId);
+    return true;
   }
 
   public async setupMfa(
@@ -175,17 +204,31 @@ export class MfaService {
     auth: AuthContext,
     meta: RequestMeta,
   ): Promise<{ readonly message: string }> {
-    if (auth.roles.includes('VERIFIER') || auth.roles.includes('ADMIN')) {
-      throw new ForbiddenError('VERIFIER and ADMIN accounts cannot disable MFA');
-    }
+    const flushedPending = await this.flushPendingInvalidations(auth.userId);
 
     const existing = await this.deps.repo.findMfaByUserId(auth.userId);
     if (!existing?.enabledAt) {
+      if (flushedPending) {
+        return { message: 'MFA disabled' };
+      }
       throw new BadRequestError('MFA is not enabled');
     }
 
     const now = this.deps.clock.now();
     const affectedSessionIds = await this.deps.repo.runInTransaction(async (tx) => {
+      // Serialize with AdminService.grantRole on this user so privileged role grants and MFA deletion
+      // cannot interleave.
+      await this.deps.repo.lockUserSecurityTx(tx, auth.userId);
+      const roles = await this.deps.repo.findUserRolesTx(tx, auth.userId);
+      if (roles.includes('VERIFIER') || roles.includes('ADMIN')) {
+        throw new ForbiddenError('VERIFIER and ADMIN accounts cannot disable MFA');
+      }
+
+      const enabledAt = await this.deps.repo.findMfaEnabledAtTx(tx, auth.userId);
+      if (!enabledAt) {
+        throw new BadRequestError('MFA is not enabled');
+      }
+
       const ids = await this.deps.repo.deleteMfaForUser(tx, auth.userId, now, auth.sessionId);
       await this.deps.audit.record(tx, {
         actorUserId: auth.userId,
@@ -198,7 +241,18 @@ export class MfaService {
       return ids;
     });
 
-    await this.deps.sessionStore.invalidateUserSessions(affectedSessionIds);
+    try {
+      await this.deps.sessionStore.invalidateUserSessions(affectedSessionIds);
+    } catch {
+      this.recordPendingInvalidations(auth.userId, affectedSessionIds);
+      throw new AppError({
+        status: 503,
+        title: 'Service Unavailable',
+        code: ERROR_CODES.INTERNAL_ERROR,
+        detail: 'MFA was disabled, but session cache invalidation failed. Please retry.',
+      });
+    }
+
     return { message: 'MFA disabled' };
   }
 }

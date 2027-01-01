@@ -5,7 +5,7 @@ import {
   relationshipKindSchema,
 } from '@legacy/shared';
 import { Pencil, Plus, Trash2, UserCheck, Users } from 'lucide-react';
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { ApiError } from '../../api/client.js';
@@ -42,6 +42,8 @@ export function ContactsPage(): ReactElement {
 
   const [formError, setFormError] = useState<string | null>(null);
   const [editingContact, setEditingContact] = useState<ContactDto | null>(null);
+  const editOpRef = useRef(0);
+  const isSaving = createContact.isPending || updateContact.isPending;
   const [deleteTarget, setDeleteTarget] = useState<{
     readonly id: string;
     readonly fullName: string;
@@ -53,12 +55,15 @@ export function ContactsPage(): ReactElement {
   });
 
   const resetForm = (): void => {
+    editOpRef.current += 1;
     setEditingContact(null);
     setFormError(null);
     form.reset({ fullName: '', email: '', relationship: 'SPOUSE' });
   };
 
   const onSave = async (values: CreateContactRequest): Promise<void> => {
+    editOpRef.current += 1;
+    const opId = editOpRef.current;
     setFormError(null);
     try {
       if (editingContact) {
@@ -68,9 +73,13 @@ export function ContactsPage(): ReactElement {
         await createContact.mutateAsync(values);
         toast.success('Designated contact added and notified.');
       }
-      resetForm();
+      if (opId === editOpRef.current) {
+        resetForm();
+      }
     } catch (err: unknown) {
-      setFormError(err instanceof ApiError ? err.detail : 'Failed to save contact.');
+      if (opId === editOpRef.current) {
+        setFormError(err instanceof ApiError ? err.detail : 'Failed to save contact.');
+      }
     }
   };
 
@@ -153,19 +162,11 @@ export function ContactsPage(): ReactElement {
               </div>
 
               <div className="flex gap-2">
-                <Button
-                  type="submit"
-                  className="flex-1"
-                  disabled={createContact.isPending || updateContact.isPending}
-                >
-                  {createContact.isPending || updateContact.isPending
-                    ? 'Saving...'
-                    : editingContact
-                      ? 'Save Changes'
-                      : 'Add Contact'}
+                <Button type="submit" className="flex-1" disabled={isSaving}>
+                  {isSaving ? 'Saving...' : editingContact ? 'Save Changes' : 'Add Contact'}
                 </Button>
                 {editingContact ? (
-                  <Button type="button" variant="outline" onClick={resetForm}>
+                  <Button type="button" variant="outline" disabled={isSaving} onClick={resetForm}>
                     Cancel
                   </Button>
                 ) : null}
@@ -225,7 +226,9 @@ export function ContactsPage(): ReactElement {
                         variant="ghost"
                         size="icon"
                         aria-label={`Edit ${contact.fullName}`}
+                        disabled={isSaving}
                         onClick={() => {
+                          editOpRef.current += 1;
                           setEditingContact(contact);
                           setFormError(null);
                           form.reset({

@@ -117,6 +117,19 @@ export class AdminRepository {
     };
   }
 
+  public async lockUserSecurityTx(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    const lockKey = `user_sec:${userId}`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+  }
+
+  public async hasActiveMfaTx(tx: Prisma.TransactionClient, userId: string): Promise<boolean> {
+    const mfa = await tx.userMfa.findUnique({
+      where: { userId },
+      select: { enabledAt: true },
+    });
+    return mfa?.enabledAt !== null && mfa?.enabledAt !== undefined;
+  }
+
   public async hasActiveMfa(userId: string): Promise<boolean> {
     const mfa = await this.prisma.userMfa.findUnique({
       where: { userId },

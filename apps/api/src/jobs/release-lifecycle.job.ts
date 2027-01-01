@@ -19,6 +19,11 @@ export interface ReleaseLifecycleJobDeps {
   readonly logger: Logger;
 }
 
+async function lockOwnerClaimsTx(tx: Prisma.TransactionClient, ownerId: string): Promise<void> {
+  const lockKey = `claim_owner:${ownerId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+}
+
 async function releaseDueClaim(
   deps: ReleaseLifecycleJobDeps,
   claim: {
@@ -26,7 +31,11 @@ async function releaseDueClaim(
     readonly contactId: string;
     readonly trigger: 'DEATH' | 'INCAPACITY';
     readonly waitingPeriodEndsAt: Date;
-    readonly contact: { readonly email: string; readonly owner: { readonly email: string } };
+    readonly contact: {
+      readonly email: string;
+      readonly ownerId: string;
+      readonly owner: { readonly email: string };
+    };
   },
   nextStatus: 'RELEASED',
   now: Date,
@@ -50,6 +59,8 @@ async function releaseDueClaim(
   });
 
   const released = await deps.prisma.$transaction(async (tx) => {
+    await lockOwnerClaimsTx(tx, claim.contact.ownerId);
+
     const updated = await tx.claim.updateMany({
       where: { id: claim.id, status: 'WAITING_PERIOD' },
       data: { status: nextStatus },
@@ -128,7 +139,7 @@ export async function processWaitingPeriodReleases(deps: ReleaseLifecycleJobDeps
       contactId: true,
       trigger: true,
       waitingPeriodEndsAt: true,
-      contact: { select: { email: true, owner: { select: { email: true } } } },
+      contact: { select: { email: true, ownerId: true, owner: { select: { email: true } } } },
     },
   });
 
@@ -242,7 +253,7 @@ export async function processExpireReleases(deps: ReleaseLifecycleJobDeps): Prom
     where: { status: 'RELEASED', trigger: 'INCAPACITY' },
     select: {
       id: true,
-      contact: { select: { email: true, owner: { select: { email: true } } } },
+      contact: { select: { email: true, ownerId: true, owner: { select: { email: true } } } },
       releases: { select: { availableFrom: true, expiresAt: true, revokedAt: true } },
     },
   });
@@ -270,6 +281,10 @@ export async function handleOwnerMfaPresence(deps: {
   readonly ip: string | null;
   readonly userAgent: string | null;
 }): Promise<void> {
+  // Serialize with releaseDueClaim for this owner so a WAITING_PERIOD claim (including DEATH)
+  // cannot transition to RELEASED between the query below and applyContestClaimTx.
+  await lockOwnerClaimsTx(deps.tx, deps.ownerUserId);
+
   const waitingClaims = await deps.tx.claim.findMany({
     where: { status: 'WAITING_PERIOD', contact: { ownerId: deps.ownerUserId } },
     select: { id: true, contact: { select: { email: true } } },

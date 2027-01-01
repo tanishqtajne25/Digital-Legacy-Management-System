@@ -117,12 +117,17 @@ export class AdminService {
       throw new NotFoundError('User not found');
     }
 
-    const mfaEnabled = await this.repo.hasActiveMfa(targetUserId);
-    if (!mfaEnabled) {
-      throw new ConflictError('Target user must enable TOTP MFA before receiving privileged roles');
-    }
-
     await this.repo.runInTransaction(async (tx) => {
+      // Serialize with MfaService.disableMfa on this user so MFA cannot be deleted
+      // between the check and inserting the privileged role.
+      await this.repo.lockUserSecurityTx(tx, targetUserId);
+      const mfaEnabled = await this.repo.hasActiveMfaTx(tx, targetUserId);
+      if (!mfaEnabled) {
+        throw new ConflictError(
+          'Target user must enable TOTP MFA before receiving privileged roles',
+        );
+      }
+
       await this.repo.grantRole(tx, targetUserId, role);
       await this.audit.record(tx, {
         actorUserId: auth.userId,
